@@ -50,14 +50,6 @@ public abstract class Item extends Entity {
     markAsUpdated();
   }
 
-  public String getType() {
-    return getCategory();
-  }
-
-  public String getItemType() {
-    return getCategory();
-  }
-
   public String getDescription() {
     return description;
   }
