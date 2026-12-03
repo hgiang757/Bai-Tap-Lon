@@ -22,15 +22,29 @@ final class Passwords {
   }
 
   static boolean verify(String password, String storedHash) {
-    String[] parts = storedHash.split(":");
-    String encodedSalt = parts[0];
-    String storedResult = parts[1];
+    if (password == null || storedHash == null || storedHash.isEmpty()) {
+      return false;
+    }
 
-    byte[] salt = Base64.getDecoder().decode(encodedSalt);
+    String[] parts = storedHash.split(":", -1);
+    if (parts.length != 2 || parts[0].isEmpty() || parts[1].isEmpty()) {
+      return false;
+    }
+
+    byte[] salt;
+    try {
+      salt = Base64.getDecoder().decode(parts[0]);
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
+
+    if (salt.length == 0) {
+      return false;
+    }
+
     String calculatedResult = derive(password, salt);
-
     byte[] calculatedBytes = calculatedResult.getBytes(StandardCharsets.UTF_8);
-    byte[] storedBytes = storedResult.getBytes(StandardCharsets.UTF_8);
+    byte[] storedBytes = parts[1].getBytes(StandardCharsets.UTF_8);
     return MessageDigest.isEqual(calculatedBytes, storedBytes);
   }
 
