@@ -10,12 +10,6 @@ import javax.crypto.spec.PBEKeySpec;
 final class Passwords {
   private Passwords() {}
 
-  /** Khởi tạo bộ mã hóa trước khi nhận kết nối của máy khách. */
-  static void warmUp() {
-    java.util.UUID.randomUUID(); // Khởi tạo bộ sinh ngẫu nhiên bảo mật dùng cho mã phiên đăng nhập.
-    derive("startup-check", new byte[16]); // Dùng dữ liệu tạm để khởi tạo phép băm.
-  }
-
   static String hash(String password) {
     byte[] salt = new byte[16];
     new SecureRandom().nextBytes(salt);

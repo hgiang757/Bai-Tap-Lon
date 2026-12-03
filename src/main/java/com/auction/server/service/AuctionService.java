@@ -117,7 +117,6 @@ public final class AuctionService implements AutoCloseable {
         repository.save(context.state);
       }
       AuctionStateValidator.validate(context.state);
-      Passwords.warmUp();
     } catch (IOException | RuntimeException e) {
       try {
         repository.close();
