@@ -216,6 +216,26 @@ class FullStackTest {
   }
 
   @Test
+  void adminCanDeleteAccountOnlyAfterRemainingBalanceIsWithdrawn() {
+    String userId = buyer.getCurrentUser().getId();
+    String adminId = admin.getCurrentUser().getId();
+    long balance = buyer.getBalance("bidder_hieu");
+    assertTrue(balance > 0);
+    assertEquals(balance, buyer.getAvailable("bidder_hieu"));
+
+    ServerError error =
+        assertThrows(ServerError.class, () -> admin.deleteUser(adminId, userId));
+    assertEquals("WALLET_BALANCE_NOT_ZERO", error.code());
+    assertTrue(error.getMessage().contains("rút hết tiền"));
+    assertEquals(balance, buyer.getBalance("bidder_hieu"));
+
+    buyer.withdraw("bidder_hieu", balance);
+    assertEquals(0, buyer.getBalance("bidder_hieu"));
+    admin.deleteUser(adminId, userId);
+    assertFalse(buyer.login("bidder_hieu", "Bidder12345", null));
+  }
+
+  @Test
   void pendingCommandSurvivesClientRestartAndIsAppliedOnlyOnce() throws Exception {
     String user = buyer.getCurrentUser().getId();
     Path pending =

@@ -1,6 +1,7 @@
 package com.auction.server.service;
 
 import static com.auction.server.service.AuctionContext.error;
+import static com.auction.server.service.AuctionContext.number;
 import static com.auction.server.service.AuctionContext.requireRole;
 import static com.auction.server.service.AuctionContext.required;
 import static com.auction.shared.JsonProtocol.isString;
@@ -177,7 +178,12 @@ final class AuthLogic {
     switch (action) {
       case "LOCK_USER" -> u.addProperty("locked", true);
       case "UNLOCK_USER" -> u.addProperty("locked", false);
-      case "DELETE_USER" -> u.addProperty("deleted", true);
+      case "DELETE_USER" -> {
+        if (number(u, "balance") > 0) {
+          throw error("WALLET_BALANCE_NOT_ZERO", "Withdraw the remaining balance before deletion");
+        }
+        u.addProperty("deleted", true);
+      }
       case "CHANGE_USER_ROLE" -> {
         String r = required(p, "role", 10);
         if (!Set.of("ADMIN", "BIDDER", "SELLER").contains(r)) {
