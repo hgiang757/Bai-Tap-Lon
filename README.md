@@ -1,104 +1,101 @@
-# Digital Auction
+# Digital Auction — Hệ thống đấu giá trực tuyến
 
-Ứng dụng đấu giá trực tuyến viết bằng Java 25, JavaFX 26.0.2 và Maven. Người dùng có thể đăng ký, đăng nhập, đặt giá và xem biểu đồ realtime. Seller quản lý sản phẩm và phiên, Admin quản trị hệ thống. Server xử lý ví giả lập, auto-bid và gia hạn phiên qua TCP JSON. Dữ liệu được lưu tập trung trong `data/state.json` bằng Gson.
+Digital Auction là ứng dụng đấu giá dành cho nhiều người dùng. Người bán mở phiên cho sản phẩm, người mua trả giá trên giao diện JavaFX, còn quản trị viên quản lý tài khoản và phiên đấu giá. Một server xử lý mọi lượt đặt giá, cập nhật các client đang theo dõi và tất toán qua ví VND giả lập khi phiên kết thúc.
 
-## Chạy trên Windows
+## Công nghệ và môi trường
 
-Cài JDK 25 và Maven, thêm vào PATH, rồi kiểm tra bằng `java -version` và `mvn -version`. Mở PowerShell hoặc terminal VS Code tại thư mục có `pom.xml`:
+| Thành phần | Công nghệ và yêu cầu |
+| --- | --- |
+| Build | JDK 25 và Apache Maven. Lệnh `mvn -version` phải hiển thị Java 25. Lần build đầu cần kết nối Internet để Maven tải thư viện. |
+| Client | JavaFX 26.0.2, FXML và CSS. Máy chạy client cần có môi trường đồ họa. Maven tải JavaFX theo hệ điều hành. |
+| Server | Java Socket qua TCP, trao đổi thông điệp JSON bằng Gson 2.13.2. Server lưu tài khoản, phiên, lượt đặt giá và giao dịch trong `data/state.json`. |
+| Kiểm thử | JUnit Jupiter, JaCoCo và Checkstyle. GitHub Actions chạy cả kiểm thử JavaFX trên Linux với Xvfb. |
 
-```powershell
-# Cửa sổ 1
-.\Start-Server.cmd
-# Cửa sổ 2 sau khi server hiện Auction JSON server listening
-.\Start-Client.cmd
-```
+## Build
 
-Nhấn Enter khi client hỏi host để dùng `127.0.0.1` trên cùng máy. Giữ cửa sổ server mở. Maven lần đầu có thể cần mạng để tải dependency.
+Để lấy nhánh `main` và đóng gói ứng dụng từ dòng lệnh, chạy các lệnh dưới đây. Nếu đã tải ZIP, giải nén và mở terminal tại thư mục chứa `pom.xml`, rồi bắt đầu từ lệnh `java -version`.
 
-Server mặc định bind `0.0.0.0:8888`. Khi thư mục dữ liệu hoàn toàn mới, cần cấp `AUCTION_ADMIN_PASSWORD` bằng lời nhắc ẩn hoặc môi trường của terminal để tạo `admin_hieu`. Mật khẩu dài 8–128 ký tự, có chữ và số. Nếu đã có `state.json` thì dùng tài khoản hiện có. Production không seed tài khoản hoặc phiên demo.
-
-```powershell
-# Chỉ thiết lập khi tạo thư mục data mới
-$env:AUCTION_ADMIN_PASSWORD = [Net.NetworkCredential]::new(
-  '', (Read-Host 'Mat khau admin ban dau' -AsSecureString)).Password
-```
-
-## Chạy nhiều client qua LAN
-
-1. Máy server giữ một thư mục dữ liệu. Lấy IPv4 LAN của máy này bằng `ipconfig`, rồi chạy server. Dùng Windows network profile Private trên LAN tin cậy.
-2. Máy client kiểm tra đến IP/cổng thực của server, rồi chạy `Start-Client.cmd` và nhập IPv4 hoặc hostname. Client và server dùng cùng cổng. Một IP `0.0.0.0` chỉ có nghĩa khi bind server.
-3. Đăng nhập bằng hai tài khoản khác nhau và mở cùng một phiên. Đặt giá ở một client để quan sát giá, người dẫn đầu, lịch sử và biểu đồ ở client kia. Kiểm tra hai bid đồng thời, rút phần tiền đang hold, reconnect và restart theo [hướng dẫn diễn tập](docs/PROJECT_CONTEXT.md#diễn-tập-trên-dữ-liệu-riêng).
-
-```powershell
-# Máy client, thay IP ví dụ bằng IPv4 thực của server
-Test-NetConnection -ComputerName 192.168.1.100 -Port 8888
-.\Start-Client.cmd -ServerHost 192.168.1.100 -Port 8888
-# Máy server, chỉ định IP bind hoặc cổng nếu cần
-.\Start-Server.cmd -ServerHost 192.168.1.100 -Port 8888
-Get-NetTCPConnection -LocalPort 8888 -State Listen
-```
-
-Nếu firewall chặn, quản trị viên trên máy server có thể cho phép TCP trên profile Private với phạm vi LocalSubnet:
-
-```powershell
-New-NetFirewallRule -DisplayName 'Auction LAN TCP 8888' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8888 -Profile Private -RemoteAddress LocalSubnet
-```
-
-Client truy cập qua socket, dữ liệu server ở lại trên máy server. TCP ứng dụng chưa TLS; tránh port-forward ra Internet. Wi-Fi khách có thể chặn kết nối giữa các máy và DHCP có thể đổi IP. Kiểm thử loopback trên một máy khác với kiểm thử hai máy vật lý.
-
-### Chuẩn bị demo, sao lưu và khôi phục
-
-- Dùng thư mục thử riêng và tạo Seller, hai Bidder, ảnh và tiền giả lập qua UI. Chuẩn bị phiên `OPEN` vào đúng giờ demo, có thời gian dự phòng. Phiên **Bắt đầu ngay** dùng giờ server tại lúc lưu. Chỉ sửa/xóa phiên sắp bắt đầu, chưa có bid và đúng chủ sở hữu.
-- Để thử restart, chạy JAR với `-Dauction.data=...` đến cùng thư mục thử mỗi lần. Đóng server trước khi sao lưu. Sao chép `state.json` sang nơi riêng ngoài Git, lưu ngày/giờ và so SHA-256 bằng `Get-FileHash` cho hai file.
-- Để phục hồi, dừng server, sao lưu bản đang có trước, rồi chép bản snapshot đã kiểm hash vào đúng thư mục. Đăng nhập lại các client và kiểm sản phẩm, ảnh, lịch sử, ví và hold. Khi server mở lại, phiên đã hết hạn có thể được tất toán theo giờ thực. Chỉ dùng bản `state.json` đã xác minh; giữ `.tmp`, `server.lock` và journal client đúng vai trò của chúng.
-
-```powershell
+```shell
+git clone --branch main https://github.com/hgiang757/Bai-Tap-Lon.git
+cd Bai-Tap-Lon
+java -version
+mvn -version
 mvn -B package -DskipTests
-java '-Dauction.bind=127.0.0.1' '-Dauction.port=8888' '-Dauction.data=target/data-demo' -jar target/digital-auction-1.0.0.jar
-# Client từ JAR, build trên OS thích hợp với JavaFX native
-java '-Dauction.mode=server' '-Dauction.host=127.0.0.1' '-Dauction.port=8888' -cp target/digital-auction-1.0.0.jar com.auction.client.App
 ```
 
-## Gemini
+Maven tạo `target/digital-auction-1.0.0.jar`. Để chạy bộ kiểm thử, kiểm tra độ bao phủ dòng (ngưỡng 60%) và quy tắc mã nguồn, dùng `mvn -B verify`. Trên máy có giao diện đồ họa, dùng `mvn -B verify "-Dauction.ui.tests=true"` để chạy thêm kiểm thử giao diện.
 
-**Khi tải ZIP từ GitHub:** Cấu hình Gemini API key trên máy người gửi không đi kèm ZIP.
+## Chạy server và nhiều client trên Windows
 
-- **Chạy server và client để đăng nhập, đăng ký hoặc đấu giá:** Không cần Gemini API key. Chạy `Start-Server.cmd` và `Start-Client.cmd` như hướng dẫn ở trên.
-- **Chỉ chạy client và kết nối vào server của người khác:** Không cần nhập key trên máy client. Chatbot Gemini dùng key đã cấu hình trên server.
-- **Tự chạy server và muốn dùng chatbot Gemini:** Chạy `.\Gemini.cmd -ConfigureGemini` trên máy server rồi nhập Gemini API key của bạn khi được hỏi.
+### 1. Khởi động server
 
-Trên máy server, chạy `.\Gemini.cmd -ConfigureGemini` và dán khóa vào lời nhắc ẩn. Lệnh lưu khóa bằng DPAPI theo tài khoản Windows hiện tại rồi chạy server. Dùng lại cùng lệnh khi cần thay khóa. Thêm `-GeminiFromClipboard` nếu terminal không dán được vào lời nhắc ẩn.
-
-`.\Start-Server.cmd` ưu tiên `GEMINI_API_KEY` trong môi trường tiến trình, rồi dùng khóa DPAPI nếu có (có thể đặt thêm `GEMINI_MODEL` nếu muốn đổi mô hình mặc định). Khi thiếu khóa, server vẫn mở bình thường và các mục **Thông tin phiên** và **Giá thị trường** vẫn trả lời từ dữ liệu server. Khi đã có khóa và chưa có nguồn giá xác minh nội bộ, mục **Giá thị trường** gọi AI để đưa ra khoảng giá tham khảo chưa xác minh bằng VND. Chạy `.\Gemini.cmd` để được nhắc nhập và lưu khóa nếu chưa có. Khóa chỉ dùng ở server qua biến môi trường.
-
-Mở phòng đấu giá và bấm biểu tượng chat. Trạng thái `configured` xác nhận cấu hình cục bộ. `.\Gemini.cmd -VerifyGemini` kiểm tra Gemini thật qua JavaFX với cổng và dữ liệu thử riêng rồi thoát. Test Maven mặc định dùng provider giả lập trên loopback. [Luồng chat, mã lỗi và giới hạn](docs/PROJECT_CONTEXT.md#gemini-và-chatbot)
-
-## Build và test
+Mở PowerShell tại thư mục dự án. **Lần đầu**, khi chưa có `data/state.json`, đặt mật khẩu cho tài khoản quản trị `admin_hieu` trong chính cửa sổ sắp chạy server. Mật khẩu dài 8–128 ký tự, có ít nhất một chữ cái A–Z hoặc a–z và một chữ số.
 
 ```powershell
-mvn -B test
-mvn -B verify
-mvn -B verify '-Dauction.ui.tests=true'
-# Khi đã có cache .maven-repository và cần chạy offline
-mvn -o -B '-Dmaven.repo.local=.maven-repository' verify
+$env:AUCTION_ADMIN_PASSWORD = [System.Net.NetworkCredential]::new(
+    '', (Read-Host 'Nhap mat khau cho admin_hieu' -AsSecureString)
+).Password
 ```
 
-Bật `auction.ui.tests=true` khi có desktop. CI Linux cấu hình Xvfb. `verify` kiểm JUnit, JaCoCo với ngưỡng 60% và Checkstyle. Kết quả nằm dưới `target/surefire-reports` và `target/site/jacoco`. Fixture dùng data tạm. Khi cần số coverage riêng cho lượt chạy, giữ lại output cần thiết trước khi làm mới thư mục build hoặc file JaCoCo.
+Chạy lệnh sau và giữ cửa sổ mở. Ở những lần sau, chạy lại lệnh này từ cùng thư mục để server nạp dữ liệu đã lưu.
 
-Nếu Maven cần dùng cache có sẵn trong workspace để chạy các launcher Windows, đặt `$env:MAVEN_ARGS = '-o -Dmaven.repo.local=.maven-repository'` trong terminal trước khi chạy lệnh.
+```powershell
+.\Start-Server.cmd
+```
 
-## Lỗi thường gặp
+Khi thấy dòng `Auction JSON server listening on`, server đã sẵn sàng. Mặc định server lắng nghe trên mọi giao diện mạng ở cổng TCP `8888`. Script tự chạy bước đóng gói Maven trước khi khởi động.
 
-| Dấu hiệu | Cách kiểm tra |
-|---|---|
-| Client báo refused hoặc timeout | Xem server đã listening đúng IP/cổng chưa. Kiểm tra `Test-NetConnection`, firewall, profile mạng và IP sau khi đổi Wi-Fi. |
-| Mất mạng sau khi gửi bid | Đăng nhập lại khi cần, tải snapshot và đối soát journal lệnh. Gửi lại cùng `commandId`; tránh đổi mã lệnh hoặc xóa journal để thử lại. |
-| `STORAGE_ERROR` hoặc JSON lỗi | Kiểm tra log, quyền thư mục, đĩa và hỗ trợ atomic move. Chỉ một server giữ file lock. Giữ JSON để điều tra và phục hồi từ bản snapshot đã xác minh. |
-| Clipboard rỗng hoặc terminal chuyển Ctrl+V thành ký tự điều khiển | Sao chép lại khóa dưới dạng văn bản rồi dùng `.\Gemini.cmd -ConfigureGemini -GeminiFromClipboard`. Dấu sao ở lời nhắc chỉ che phần nhập. |
-| Gemini báo `AI_KEY_FORMAT`, `AI_AUTH_FAILED` hoặc timeout | Phân biệt Java chặn trước HTTP, Google từ chối và lỗi kết nối. Ưu tiên mã lỗi đã lọc; không chép khóa hoặc phản hồi thô vào chat. |
+### 2. Mở các client
 
-## Tài liệu
+Mở **một cửa sổ PowerShell mới cho mỗi client**, vào thư mục dự án rồi chạy cùng một lệnh trong từng cửa sổ:
 
-- [Kiến trúc, source code và ngữ cảnh cho Codex](docs/PROJECT_CONTEXT.md)
-- [Luyện vấn đáp và diễn tập](docs/PROJECT_CONTEXT.md#luyện-vấn-đáp-và-diễn-tập)
-- [Đề bài](docs/2026-BTL.pdf) và [hướng dẫn giảng viên](docs/H%C6%B0%E1%BB%9Bng%20d%E1%BA%ABn%20BTL%20LTNC-2026.pdf)
+```powershell
+.\Start-Client.cmd -ServerHost 127.0.0.1 -Port 8888
+```
+
+Nếu client chạy trên máy khác trong cùng mạng LAN, thay `127.0.0.1` bằng địa chỉ IPv4 của **máy server**. Nếu kết nối thất bại, kiểm tra dòng thông báo khởi động ở bước 1 và dùng `Test-NetConnection <IP-máy-server> -Port 8888` trên máy client để kiểm tra cổng.
+
+### 3. Thử một phiên đấu giá
+
+1. Trên client thứ nhất, đăng ký và đăng nhập bằng vai trò **Người bán**. Tạo sản phẩm, nhập giá khởi điểm, bước giá và giờ kết thúc, rồi chọn **Bắt đầu ngay**.
+2. Trên hai client khác, đăng ký hai tài khoản **Người mua**. Mỗi người vào **Ví của tôi**, nạp tiền giả lập rồi mở cùng phiên vừa tạo.
+3. Đặt giá từ một client với số tiền ít nhất bằng giá hiện tại cộng bước giá. Quan sát giá, người dẫn đầu và lịch sử cập nhật ở client còn lại. Nếu cả hai cùng trả một mức giá hợp lệ, server chỉ ghi nhận một lượt ở mức đó.
+
+### Chạy trực tiếp bằng Java
+
+Sau bước build, có thể dùng các lệnh sau trên Windows, Linux hoặc macOS. Hãy build trên hệ điều hành chạy client để có đúng thư viện JavaFX. Khi khởi tạo thư mục dữ liệu mới, cấp biến môi trường `AUCTION_ADMIN_PASSWORD` cho tiến trình server. Trên Bash, có thể nhập ẩn bằng `read -rs -p "Mat khau admin: " AUCTION_ADMIN_PASSWORD` rồi chạy `export AUCTION_ADMIN_PASSWORD`.
+
+```shell
+# Terminal 1 — server
+java -jar target/digital-auction-1.0.0.jar
+
+# Terminal 2 trở đi — mỗi terminal một client, sau khi server đã lắng nghe
+java "-Dauction.host=127.0.0.1" "-Dauction.port=8888" -cp target/digital-auction-1.0.0.jar com.auction.client.App
+```
+
+## Chức năng đã hoàn thành
+
+| Chức năng | Hành vi của hệ thống |
+| --- | --- |
+| Tài khoản và quản trị | Đăng ký người mua hoặc người bán, đăng nhập và phân quyền. Quản trị viên có thể khóa, mở khóa, đổi vai trò, xóa tài khoản đủ điều kiện và hủy phiên kèm lý do. |
+| Quản lý sản phẩm | Người bán đăng sản phẩm kèm ảnh, đặt giá khởi điểm, bước giá và lịch đấu. Chủ phiên có thể sửa hoặc xóa phiên sắp bắt đầu khi chưa có lượt đặt giá. |
+| Đấu giá thời gian thực | Client xem danh sách phiên, lịch sử và biểu đồ giá. Server kiểm tra trạng thái phiên, bước giá và số dư khi xử lý từng lệnh, rồi gửi cập nhật qua socket cho các client đang theo dõi. |
+| Đặt giá tự động và gia hạn | Người mua đặt giá trần và bước tăng cho chế độ tự động. Một lượt đặt giá hợp lệ trong 30 giây cuối kéo dài hạn kết thúc thêm 60 giây. |
+| Ví và tất toán | Người dùng nạp, rút tiền giả lập và xem lịch sử giao dịch. Server giữ số tiền người dẫn đầu đã cam kết, giải phóng khi bị vượt giá và chuyển tiền từ người thắng sang người bán khi kết thúc phiên. |
+| Lỗi kết nối và khôi phục | Client có thể đối soát lệnh sau khi mất kết nối. Server nhận diện lệnh gửi lại bằng `commandId` để tránh ghi nhận hai lần và nạp lại dữ liệu đã lưu khi khởi động lại. |
+| Trợ lý trong phòng đấu giá | Xem tóm tắt phiên từ dữ liệu server. Để hỏi đáp bằng AI, cấu hình Gemini hoặc Ollama trên máy server. Trên Windows, dùng `.\Gemini.cmd -ConfigureGemini` ở bước 1 để nhập khóa Gemini và khởi động server. Các chức năng đấu giá dùng được khi chưa cấu hình AI. |
+
+## Cấu trúc thư mục
+
+| Đường dẫn | Nội dung |
+| --- | --- |
+| `src/main/java/com/auction/client/` | Ứng dụng JavaFX, controller, điều hướng và dịch vụ kết nối server. |
+| `src/main/resources/com/auction/client/` | Các màn hình FXML, giao diện CSS và thông tin liên hệ. |
+| `src/main/java/com/auction/server/` | `network/` nhận kết nối TCP, `service/` xử lý nghiệp vụ, `model/` định nghĩa đối tượng, `dao/` đọc ghi dữ liệu, `assistant/` xử lý hỏi đáp. |
+| `src/main/java/com/auction/shared/` | Giao thức JSON, quy ước trao đổi ảnh và tin nhắn trợ lý dùng chung. |
+| `src/test/` | Kiểm thử nghiệp vụ, socket, giao diện JavaFX, tích hợp client–server và script khởi động Windows. |
+| `pom.xml`, `config/`, `.github/workflows/` | Cấu hình Maven, Checkstyle và quy trình kiểm thử tự động. |
+
+## Video demo
+
+Nhóm sẽ bổ sung liên kết video tại đây.
