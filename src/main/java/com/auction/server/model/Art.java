@@ -3,12 +3,15 @@ package com.auction.server.model;
 /** Đại diện cho tác phẩm nghệ thuật cùng thông tin tác giả. */
 public class Art extends Item {
   private static final long serialVersionUID = 1L;
-  private String artistName;
+  private String artistName = "Unknown Artist";
 
   /** Khởi tạo thông tin cơ sở của tác phẩm. */
   public Art() {
     super();
-    this.artistName = "Unknown Artist";
+  }
+
+  Art(String id, String name, String description, Seller owner) {
+    super(id, name, description, owner);
   }
 
   /** Khởi tạo thông tin cơ sở của tác phẩm. */

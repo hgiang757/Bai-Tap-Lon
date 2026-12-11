@@ -3,12 +3,15 @@ package com.auction.server.model;
 /** Đại diện cho sản phẩm điện tử cùng thông tin bảo hành. */
 public class Electronics extends Item {
   private static final long serialVersionUID = 1L;
-  private int warrantyMonths;
+  private int warrantyMonths = 12;
 
   /** Khởi tạo thông tin cơ sở của sản phẩm điện tử. */
   public Electronics() {
     super();
-    this.warrantyMonths = 12;
+  }
+
+  Electronics(String id, String name, String description, Seller owner) {
+    super(id, name, description, owner);
   }
 
   /** Khởi tạo thông tin cơ sở của sản phẩm điện tử. */

@@ -22,21 +22,21 @@ public abstract class ItemFactory {
   private static final class ElectronicsFactory extends ItemFactory {
     @Override
     public Item create(String id, String name, String description, Seller owner) {
-      return new Electronics().create(id, name, description, owner);
+      return new Electronics(id, name, description, owner);
     }
   }
 
   private static final class ArtFactory extends ItemFactory {
     @Override
     public Item create(String id, String name, String description, Seller owner) {
-      return new Art().create(id, name, description, owner);
+      return new Art(id, name, description, owner);
     }
   }
 
   private static final class VehicleFactory extends ItemFactory {
     @Override
     public Item create(String id, String name, String description, Seller owner) {
-      return new Vehicle().create(id, name, description, owner);
+      return new Vehicle(id, name, description, owner);
     }
   }
 

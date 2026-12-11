@@ -8,7 +8,10 @@ public class Vehicle extends Item {
   /** Khởi tạo thông tin cơ sở của phương tiện. */
   public Vehicle() {
     super();
-    this.mileage = 0;
+  }
+
+  Vehicle(String id, String name, String description, Seller owner) {
+    super(id, name, description, owner);
   }
 
   /** Khởi tạo thông tin cơ sở của phương tiện. */

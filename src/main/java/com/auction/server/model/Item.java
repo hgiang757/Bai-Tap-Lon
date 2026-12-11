@@ -14,6 +14,11 @@ public abstract class Item extends Entity {
     super();
   }
 
+  /** Khởi tạo sản phẩm từ thông tin người bán cung cấp cho factory. */
+  Item(String id, String name, String description, Seller seller) {
+    initializeProduct(id, name, description, seller);
+  }
+
   /** Khởi tạo thông tin cơ sở của sản phẩm. */
   public Item(String id, String name, double basePrice) {
     this(id, name, "", basePrice, "");
@@ -30,14 +35,17 @@ public abstract class Item extends Entity {
   /** Trả về danh mục do lớp sản phẩm cụ thể xác định. */
   public abstract String getCategory();
 
-  // Khớp với lời gọi chuỗi: ItemFactory.forCategory(category).create(id, name, description, seller)
   /** Gán mã, tên, mô tả và người bán cho sản phẩm. */
   public Item create(String id, String name, String description, Seller seller) {
+    initializeProduct(id, name, description, seller);
+    return this;
+  }
+
+  private void initializeProduct(String id, String name, String description, Seller seller) {
     setId(id);
     setName(name);
     setDescription(description);
     setSeller(seller);
-    return this;
   }
 
   public Seller getSeller() {
