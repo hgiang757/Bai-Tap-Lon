@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.auction.server.model.ItemFactory;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -144,6 +145,22 @@ class AuctionServiceTest {
         n.plusSeconds(delay),
         "endTime",
         n.plusSeconds(delay + duration));
+  }
+
+  @Test
+  void registeredCategoryCanBeCreatedUpdatedAndLoadedAfterRestart() throws Exception {
+    ItemFactory.registerCategory("TEST_BOOK");
+    JsonObject p = product(600, 120);
+    p.addProperty("category", "TEST_BOOK");
+    String id = ok("CREATE_PRODUCT_AUCTION", seller, p).getAsJsonObject().get("id").getAsString();
+    p.addProperty("auctionId", id);
+    p.addProperty("name", "Updated book");
+    ok("UPDATE_PRODUCT_AUCTION", seller, p);
+    app.close();
+    app = new AuctionService(directory, clock, false, events::add);
+    JsonObject saved = ok("GET_AUCTION", "", obj("auctionId", id)).getAsJsonObject();
+    assertEquals("TEST_BOOK", saved.get("category").getAsString());
+    assertEquals("Updated book", saved.get("name").getAsString());
   }
 
   @Test

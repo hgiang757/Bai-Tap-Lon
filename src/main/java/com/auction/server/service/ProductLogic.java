@@ -22,12 +22,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.Locale;
-import java.util.Set;
 
 /** Quản lý sản phẩm, kiểm tra dữ liệu và xử lý ảnh theo lược đồ đấu giá hiện có. */
 final class ProductLogic {
-  private static final Set<String> CATEGORIES =
-      Set.of("ELECTRONICS", "ART", "VEHICLE", "JEWELRY", "REAL_ESTATE", "OTHER");
   private final AuctionContext context;
 
   ProductLogic(AuctionContext context) {
@@ -67,7 +64,7 @@ final class ProductLogic {
   // Sản phẩm và phiên: kiểm tra danh mục, giá, thời gian, ảnh và quyền sở hữu.
   private JsonObject validateProduct(JsonObject p) {
     String category = required(p, "category", 30);
-    if (!CATEGORIES.contains(category)) {
+    if (!ItemFactory.isCanonicalCategory(category)) {
       throw error("VALIDATION_ERROR", "Unknown category");
     }
     JsonObject fields =
@@ -164,7 +161,9 @@ final class ProductLogic {
                 text(a, "name"),
                 text(a, "description"),
                 new Seller(text(user, "id"), text(user, "username"), ""));
-    a.addProperty("category", item.getCategory());
+    if (!text(a, "category").equals(item.getCategory())) {
+      throw error("VALIDATION_ERROR", "Item factory returned a different category");
+    }
     a.addProperty("id", key);
     a.addProperty("itemId", item.getId());
     a.addProperty("sellerId", text(user, "id"));

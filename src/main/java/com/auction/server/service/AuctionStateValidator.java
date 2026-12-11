@@ -1,5 +1,6 @@
 package com.auction.server.service;
 
+import com.auction.server.model.ItemFactory;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -68,15 +69,7 @@ final class AuctionStateValidator {
         JsonObject seller = reference(users, auction, "sellerId");
         require(
             string(seller, "username").equals(string(auction, "sellerUsername")), "sellerUsername");
-        oneOf(
-            auction,
-            "category",
-            "ELECTRONICS",
-            "ART",
-            "VEHICLE",
-            "JEWELRY",
-            "REAL_ESTATE",
-            "OTHER");
+        require(ItemFactory.isCanonicalCategory(string(auction, "category")), "category");
         final String status =
             oneOf(auction, "status", "OPEN", "RUNNING", "FINISHED", "PAID", "CANCELED");
         require(time(auction, "endTime").isAfter(time(auction, "startTime")), "auction time");

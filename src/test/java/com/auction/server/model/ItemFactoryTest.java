@@ -1,6 +1,7 @@
 package com.auction.server.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -46,6 +47,19 @@ class ItemFactoryTest {
             .map(factory -> factory.create("item", "Name", "Description", owner))
             .map(Item::getCategory)
             .toList());
+  }
+
+  @Test
+  void rejectsRegistrationConflictsWithoutPublishingAnyNewNames() {
+    ItemFactory art = ItemFactory.forCategory("ART");
+    assertSame(art, ItemFactory.forCategory("  fashion "));
+    assertFalse(ItemFactory.isCanonicalCategory("FASHION"));
+    assertThrows(IllegalArgumentException.class,
+        () -> ItemFactory.register(art, "TEST_NEW", "TEST_ALIAS", " digital "));
+    assertThrows(IllegalArgumentException.class, () -> ItemFactory.forCategory("TEST_NEW"));
+    assertThrows(IllegalArgumentException.class, () -> ItemFactory.forCategory("TEST_ALIAS"));
+    assertEquals("ELECTRONICS",
+        ItemFactory.forCategory("digital").create("id", "name", "desc", null).getCategory());
   }
 
   @Test
