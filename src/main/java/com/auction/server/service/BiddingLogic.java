@@ -19,6 +19,7 @@ import java.util.PriorityQueue;
 
 /** Dùng chung quy tắc chấp nhận giá, giữ tiền và gia hạn cho đặt giá tay và tự động. */
 final class BiddingLogic {
+  private static final AntiSnipingPolicy ANTI_SNIPING = new AntiSnipingPolicy();
   private final AuctionContext context;
   private final WalletLogic wallets;
 
@@ -65,7 +66,7 @@ final class BiddingLogic {
             context.id(), text(a, "id"), text(user, "username"), amount, acceptedAt, automatic);
     a.getAsJsonArray("bids").add(AuctionJsonMapper.bid(bid));
     LocalDateTime end = accepted.endTime();
-    LocalDateTime extended = new AntiSnipingPolicy().computeNewEndTime(end, acceptedAt);
+    LocalDateTime extended = ANTI_SNIPING.computeNewEndTime(end, acceptedAt);
     if (!end.equals(extended)) {
       a.addProperty("endTime", extended.toString());
       context.event("AUCTION_EXTENDED", a, "");

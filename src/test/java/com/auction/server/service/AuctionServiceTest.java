@@ -333,6 +333,56 @@ class AuctionServiceTest {
   }
 
   @Test
+  void autoBidDeactivatesRuleWhenUserIsLocked() {
+    String id = running();
+    String buyerId = app.authenticatedUserId(buyer);
+    ok("SET_MY_AUTO_BID", buyer, obj("auctionId", id, "maxBid", 5_000_000, "increment", 100_000));
+    ok("LOCK_USER", admin, obj("userId", buyerId));
+    ok("PLACE_BID", other, bid(id, 2_000_000));
+    JsonObject auction = ok("GET_AUCTION", "", obj("auctionId", id)).getAsJsonObject();
+    assertEquals("bidder_vip99", auction.get("highestBidderUsername").getAsString());
+    assertEquals(2_000_000, auction.get("currentPrice").getAsLong());
+    ok("UNLOCK_USER", admin, obj("userId", buyerId));
+    JsonObject rule = ok("GET_MY_AUTO_BID", buyer, obj("auctionId", id)).getAsJsonObject();
+    assertFalse(rule.get("active").getAsBoolean());
+  }
+
+  @Test
+  void autoBidSkipsCandidateWhenAvailableFundsDropBelowNextPrice() {
+    JsonArray auctions = ok("LIST_AUCTIONS", "", obj()).getAsJsonArray();
+    String first = auctions.get(0).getAsJsonObject().get("id").getAsString();
+    String second = auctions.get(1).getAsJsonObject().get("id").getAsString();
+    ok(
+        "SET_MY_AUTO_BID",
+        buyer,
+        obj("auctionId", first, "maxBid", 5_000_000, "increment", 1_000_000));
+    ok("PLACE_BID", buyer, bid(second, 98_000_000));
+    ok("PLACE_BID", other, bid(first, 2_100_000));
+    JsonObject auction = ok("GET_AUCTION", "", obj("auctionId", first)).getAsJsonObject();
+    assertEquals("bidder_vip99", auction.get("highestBidderUsername").getAsString());
+    assertEquals(2_100_000, auction.get("currentPrice").getAsLong());
+  }
+
+  @Test
+  void competingAutoBidsExceedingRoundLimitRollBackCleanly() {
+    JsonObject p = product(0, 3600);
+    p.addProperty("startNow", true);
+    p.addProperty("startingPrice", 1);
+    p.addProperty("minBidStep", 1);
+    String id = ok("CREATE_PRODUCT_AUCTION", seller, p).getAsJsonObject().get("id").getAsString();
+    ok("SET_MY_AUTO_BID", buyer, obj("auctionId", id, "maxBid", 20_000, "increment", 1));
+    fail(
+        "AUTO_BID_LIMIT",
+        "SET_MY_AUTO_BID",
+        other,
+        obj("auctionId", id, "maxBid", 20_000, "increment", 1));
+    JsonObject auction = ok("GET_AUCTION", "", obj("auctionId", id)).getAsJsonObject();
+    assertEquals("bidder_hieu", auction.get("highestBidderUsername").getAsString());
+    assertEquals(2, auction.get("currentPrice").getAsLong());
+    assertEquals(1, ok("GET_BID_HISTORY", "", obj("auctionId", id)).getAsJsonArray().size());
+  }
+
+  @Test
   void idempotencyRejectsChangedPayloadAndPersistsFinalOutcome() throws Exception {
     String id = running();
     String command = UUID.randomUUID().toString();

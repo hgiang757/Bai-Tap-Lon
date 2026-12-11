@@ -41,10 +41,29 @@ class AntiSnipingPolicyTest {
   }
 
   @Test
+  void defaultConfig_exposesDefaultThresholdAndExtension() {
+    AntiSnipingPolicy defaults = new AntiSnipingPolicy();
+    assertEquals(AntiSnipingPolicy.DEFAULT_THRESHOLD, defaults.getThreshold());
+    assertEquals(AntiSnipingPolicy.DEFAULT_EXTENSION, defaults.getExtension());
+  }
+
+  @Test
   void invalidConfig_throws() {
     assertThrows(
         IllegalArgumentException.class,
+        () -> new AntiSnipingPolicy(null, Duration.ofSeconds(60)));
+    assertThrows(
+        IllegalArgumentException.class,
         () -> new AntiSnipingPolicy(Duration.ZERO, Duration.ofSeconds(60)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new AntiSnipingPolicy(Duration.ofSeconds(-1), Duration.ofSeconds(60)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new AntiSnipingPolicy(Duration.ofSeconds(30), null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new AntiSnipingPolicy(Duration.ofSeconds(30), Duration.ZERO));
     assertThrows(
         IllegalArgumentException.class,
         () -> new AntiSnipingPolicy(Duration.ofSeconds(30), Duration.ofSeconds(-1)));
