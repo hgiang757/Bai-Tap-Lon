@@ -1,94 +1,86 @@
 package com.auction.server.model;
 
+import com.auction.server.exception.ApiException;
+
 /** Định nghĩa thông tin chung và danh mục của sản phẩm đấu giá. */
 public abstract class Item extends Entity {
   private static final long serialVersionUID = 1L;
 
   private String description;
-  private double basePrice;
-  private String imageUrl;
+  private long startingPrice;
   private Seller seller;
+  private String imageBase64 = "";
+  private String imageType = "";
 
-  /** Khởi tạo thông tin cơ sở của sản phẩm. */
-  public Item() {
-    super();
+  /** Kiểm tra toàn bộ thông tin trước khi sửa sản phẩm đang gắn với phiên. */
+  public void updateDetails(String name, String description, long price) {
+    if (name == null || name.isBlank() || name.length() > 200) {
+      throw new ApiException("VALIDATION_ERROR", "Invalid name");
+    }
+    if (description == null || description.isBlank() || description.length() > 10_000) {
+      throw new ApiException("VALIDATION_ERROR", "Invalid description");
+    }
+    if (price <= 0) {
+      throw new ApiException("VALIDATION_ERROR", "Invalid money: startingPrice");
+    }
+    setName(name);
+    this.description = description;
+    startingPrice = price;
   }
 
-  /** Khởi tạo sản phẩm từ thông tin người bán cung cấp cho factory. */
-  Item(String id, String name, String description, Seller seller) {
-    initializeProduct(id, name, description, seller);
+  /** Gắn ảnh đã được kiểm tra kích thước và định dạng. */
+  public void setImage(String encoded, String type) {
+    imageBase64 = encoded;
+    imageType = type;
   }
 
-  /** Khởi tạo thông tin cơ sở của sản phẩm. */
-  public Item(String id, String name, double basePrice) {
-    this(id, name, "", basePrice, "");
+  /** Dữ liệu ảnh dùng cho lưu trữ và GET_IMAGE. */
+  public String imageBase64() {
+    return imageBase64;
   }
 
-  /** Khởi tạo thông tin cơ sở của sản phẩm. */
-  public Item(String id, String name, String description, double basePrice, String imageUrl) {
+  /** Định dạng ảnh đã nhận diện. */
+  public String imageType() {
+    return imageType;
+  }
+
+  /** Factory tạo đúng kiểu sản phẩm và liên kết với người bán đang ở trong RAM. */
+  protected Item(String id, String name, String description, Seller seller) {
     super(id, name);
     this.description = description;
-    this.basePrice = basePrice;
-    this.imageUrl = imageUrl;
+    this.seller = seller;
   }
 
   /** Trả về danh mục do lớp sản phẩm cụ thể xác định. */
   public abstract String getCategory();
 
-  /** Gán mã, tên, mô tả và người bán cho sản phẩm. */
-  public Item create(String id, String name, String description, Seller seller) {
-    initializeProduct(id, name, description, seller);
-    return this;
-  }
-
-  private void initializeProduct(String id, String name, String description, Seller seller) {
-    setId(id);
-    setName(name);
-    setDescription(description);
-    setSeller(seller);
+  /** So sánh với tài khoản chủ sở hữu đang gắn với sản phẩm. */
+  public boolean isOwnedBy(User user) {
+    return seller != null && seller.equals(user);
   }
 
   public Seller getSeller() {
     return seller;
   }
 
-  /** Đổi người bán và ghi nhận thời điểm cập nhật. */
+  /** Cập nhật liên kết khi tài khoản chủ sở hữu đổi vai trò. */
   public void setSeller(Seller seller) {
     this.seller = seller;
-    markAsUpdated();
   }
 
   public String getDescription() {
     return description;
   }
 
-  /** Đổi mô tả và ghi nhận thời điểm cập nhật. */
-  public void setDescription(String description) {
-    this.description = description;
-    markAsUpdated();
+  public long getStartingPrice() {
+    return startingPrice;
   }
 
-  public double getBasePrice() {
-    return basePrice;
-  }
-
-  public double getStartingPrice() {
-    return basePrice;
-  }
-
-  /** Đổi giá khởi điểm và ghi nhận thời điểm cập nhật. */
-  public void setBasePrice(double basePrice) {
-    this.basePrice = basePrice;
-    markAsUpdated();
-  }
-
-  public String getImageUrl() {
-    return imageUrl;
-  }
-
-  /** Đổi địa chỉ ảnh và ghi nhận thời điểm cập nhật. */
-  public void setImageUrl(String imageUrl) {
-    this.imageUrl = imageUrl;
-    markAsUpdated();
+  /** Nạp giá đã được validator kiểm tra từ file hiện có. */
+  public void restoreStartingPrice(long price) {
+    if (price <= 0) {
+      throw new IllegalArgumentException("Invalid saved starting price");
+    }
+    startingPrice = price;
   }
 }

@@ -6,9 +6,9 @@ import static com.auction.server.service.AuctionContext.number;
 import static com.auction.shared.JsonProtocol.obj;
 import static com.auction.shared.JsonProtocol.text;
 
-import com.auction.server.dao.AuctionJsonMapper;
 import com.auction.server.model.Auction;
 import com.auction.server.model.BidTransaction;
+import com.auction.server.model.User;
 import com.google.gson.JsonObject;
 import java.time.LocalDateTime;
 import java.util.Comparator;
@@ -28,93 +28,78 @@ final class BiddingLogic {
     this.wallets = wallets;
   }
 
-  private void validateBidder(JsonObject user, JsonObject a, LocalDateTime acceptedAt) {
-    AuctionJsonMapper.auction(a).requireBidder(text(user, "id"), text(user, "role"), acceptedAt);
+  private void validateBidder(User user, AuctionListing a, LocalDateTime acceptedAt) {
+    a.terms.requireBidder(user, acceptedAt);
   }
 
   // Kiểm tra phiên, quyền, giá và số dư trước khi chấp nhận rồi xử lý đặt giá tự động.
-  JsonObject placeBid(JsonObject user, JsonObject p, LocalDateTime acceptedAt) {
-    JsonObject a = context.auction(p);
+  JsonObject placeBid(User user, JsonObject p, LocalDateTime acceptedAt) {
+    AuctionListing a = context.auction(p);
     validateBidder(user, a, acceptedAt);
     long amount = money(p, "amount");
-    AuctionJsonMapper.auction(a).requireMinimumBid(amount);
+    a.terms.requireMinimumBid(amount);
     if (wallets.availableForAuction(user, a) < amount) {
       throw error("INSUFFICIENT_FUNDS", "Insufficient available funds");
     }
     acceptBid(a, user, amount, false, acceptedAt);
     processAutoBids(a, acceptedAt);
-    return obj("auction", context.snapshot(a), "bids", a.getAsJsonArray("bids").deepCopy());
+    return obj("auction", context.snapshot(a), "bids", a.history());
   }
 
   private void acceptBid(
-      JsonObject a, JsonObject user, long amount, boolean automatic, LocalDateTime acceptedAt) {
-    Auction previousAuction = AuctionJsonMapper.auction(a);
+      AuctionListing a, User user, long amount, boolean automatic, LocalDateTime acceptedAt) {
+    Auction previousAuction = a.terms;
     String previous = previousAuction.highestBidderId();
     long previousAmount = previousAuction.currentPrice();
-    Auction accepted = previousAuction.withBid(text(user, "id"), amount);
-    AuctionJsonMapper.applyBid(a, accepted, text(user, "username"));
+    BidTransaction bid = new BidTransaction(context.id(), a.terms.id(), user.getUsername(),
+        amount, acceptedAt, automatic);
+    a.accept(bid, user.getId());
     if (!previous.isEmpty()) {
       wallets.log(
-          context.collection("users").getAsJsonObject(previous),
+          context.state.users.get(previous),
           "BID_RELEASE",
           previousAmount,
-          text(a, "id"));
+          a.terms.id());
     }
-    wallets.log(user, "BID_HOLD", amount, text(a, "id"));
-    BidTransaction bid =
-        new BidTransaction(
-            context.id(), text(a, "id"), text(user, "username"), amount, acceptedAt, automatic);
-    a.getAsJsonArray("bids").add(AuctionJsonMapper.bid(bid));
-    LocalDateTime end = accepted.endTime();
+    wallets.log(user, "BID_HOLD", amount, a.terms.id());
+    LocalDateTime end = a.terms.endTime();
     LocalDateTime extended = ANTI_SNIPING.computeNewEndTime(end, acceptedAt);
     if (!end.equals(extended)) {
-      a.addProperty("endTime", extended.toString());
+      a.transition(a.terms.status(), a.terms.settled(), extended);
       context.event("AUCTION_EXTENDED", a, "");
     }
     context.event("BID_PLACED", a, "");
   }
 
-  private String ruleKey(JsonObject user, JsonObject a) {
-    return text(a, "id") + ":" + text(user, "id");
+  private String ruleKey(User user, AuctionListing a) {
+    return a.terms.id() + ":" + user.getId();
   }
 
-  JsonObject rule(JsonObject u, JsonObject a) {
+  JsonObject rule(User u, AuctionListing a) {
     return context.collection("rules").getAsJsonObject(ruleKey(u, a));
   }
 
-  JsonObject setAuto(JsonObject user, JsonObject p, LocalDateTime acceptedAt) {
-    JsonObject a = context.auction(p);
+  JsonObject setAuto(User user, JsonObject p, LocalDateTime acceptedAt) {
+    AuctionListing a = context.auction(p);
     validateBidder(user, a, acceptedAt);
     long max = money(p, "maxBid");
     long increment = money(p, "increment");
-    AuctionJsonMapper.auction(a).requireAutoBid(max, increment);
+    a.terms.requireAutoBid(max, increment);
     if (wallets.availableForAuction(user, a) < max) {
       throw error("INSUFFICIENT_FUNDS", "Maximum exceeds available budget");
     }
-    JsonObject r =
-        obj(
-            "id",
-            context.id(),
-            "auctionId",
-            text(a, "id"),
-            "userId",
-            text(user, "id"),
-            "username",
-            text(user, "username"),
-            "maxBid",
-            max,
-            "increment",
-            increment,
-            "createdAt",
-            acceptedAt,
-            "order",
-            number(context.state, "version") + 1,
-            "active",
-            true,
-            "limitReached",
-            false,
-            "autoCount",
-            0);
+    JsonObject r = obj(
+        "id", context.id(),
+        "auctionId", a.terms.id(),
+        "userId", user.getId(),
+        "username", user.getUsername(),
+        "maxBid", max,
+        "increment", increment,
+        "createdAt", acceptedAt,
+        "order", number(context.state.auxiliary, "version") + 1,
+        "active", true,
+        "limitReached", false,
+        "autoCount", 0);
     JsonObject existing = rule(user, a);
     if (existing != null) {
       // Cập nhật cấu hình đặt giá và bảo toàn các trường mở rộng đã lưu.
@@ -122,16 +107,16 @@ final class BiddingLogic {
       r = existing;
     }
     context.collection("rules").add(ruleKey(user, a), r);
-    context.event("AUTO_BID_CHANGED", a, text(user, "id"));
+    context.event("AUTO_BID_CHANGED", a, user.getId());
     processAutoBids(a, acceptedAt);
     return r.deepCopy();
   }
 
   // Mỗi vòng chọn một lượt đặt giá hợp lệ theo thứ tự đăng ký.
-  private void processAutoBids(JsonObject a, LocalDateTime acceptedAt) {
+  private void processAutoBids(AuctionListing a, LocalDateTime acceptedAt) {
     List<JsonObject> rules =
         context.values("rules").stream()
-            .filter(r -> text(r, "auctionId").equals(text(a, "id")))
+            .filter(r -> text(r, "auctionId").equals(a.terms.id()))
             .sorted(Comparator.comparingLong(r -> number(r, "order")))
             .toList();
     Map<JsonObject, Integer> priority = new IdentityHashMap<>();
@@ -148,51 +133,8 @@ final class BiddingLogic {
       PriorityQueue<JsonObject> candidates = new PriorityQueue<>(registered);
       while (!candidates.isEmpty()) {
         JsonObject r = candidates.remove();
-        Auction auction = AuctionJsonMapper.auction(a);
-        if (!r.get("active").getAsBoolean() || auction.isLeading(text(r, "userId"))) {
+        if (!tryAutoBid(a, r, rules, acceptedAt)) {
           continue;
-        }
-        JsonObject user = context.collection("users").getAsJsonObject(text(r, "userId"));
-        long minimum = auction.minimumNextBid();
-        long max = number(r, "maxBid");
-        if (minimum > max) {
-          r.addProperty("active", false);
-          r.addProperty("limitReached", true);
-          continue;
-        }
-        if (user.get("locked").getAsBoolean()
-            || user.get("deleted").getAsBoolean()
-            || text(user, "role").equals("ADMIN")) {
-          r.addProperty("active", false);
-          continue;
-        }
-        long price = Math.min(max, auction.currentPrice() + number(r, "increment"));
-        if (price == max
-            && rules.stream()
-                .anyMatch(
-                    other ->
-                        other != r
-                            && other.get("active").getAsBoolean()
-                            && number(other, "maxBid") == max
-                            && wallets.availableForAuction(
-                                    context
-                                        .collection("users")
-                                        .getAsJsonObject(text(other, "userId")),
-                                    a)
-                                >= max
-                            && number(other, "order") < number(r, "order"))) {
-          r.addProperty("active", false);
-          r.addProperty("limitReached", true);
-          continue;
-        }
-        if (wallets.availableForAuction(user, a) < price) {
-          continue;
-        }
-        acceptBid(a, user, price, true, acceptedAt);
-        r.addProperty("autoCount", number(r, "autoCount") + 1);
-        if (price == max) {
-          r.addProperty("active", false);
-          r.addProperty("limitReached", true);
         }
         placed = true;
         break;
@@ -203,5 +145,62 @@ final class BiddingLogic {
     }
     // Hoàn tác giao dịch nếu chưa xử lý hết lượt cạnh tranh tự động.
     throw error("AUTO_BID_LIMIT", "Too many auto-bid rounds; increase the increment");
+  }
+
+  // Một quy tắc chỉ đặt được một lượt mỗi vòng. Vòng sau sẽ đọc lại giá mới.
+  private boolean tryAutoBid(
+      AuctionListing a, JsonObject rule, List<JsonObject> rules, LocalDateTime acceptedAt) {
+    Auction auction = a.terms;
+    if (!rule.get("active").getAsBoolean() || auction.isLeading(text(rule, "userId"))) {
+      return false;
+    }
+    User user = context.state.users.get(text(rule, "userId"));
+    long minimum = auction.minimumNextBid();
+    long max = number(rule, "maxBid");
+    if (minimum > max) {
+      markLimitReached(rule);
+      return false;
+    }
+    if (!user.isActive() || !user.can(User.Permission.PARTICIPATE)) {
+      rule.addProperty("active", false);
+      return false;
+    }
+    long price = Math.min(max, auction.currentPrice() + number(rule, "increment"));
+    if (price == max && earlierRuleHasSameLimit(rules, rule, a, max)) {
+      markLimitReached(rule);
+      return false;
+    }
+    if (wallets.availableForAuction(user, a) < price) {
+      return false;
+    }
+    acceptBid(a, user, price, true, acceptedAt);
+    rule.addProperty("autoCount", number(rule, "autoCount") + 1);
+    if (price == max) {
+      markLimitReached(rule);
+    }
+    return true;
+  }
+
+  private static void markLimitReached(JsonObject rule) {
+    rule.addProperty("active", false);
+    rule.addProperty("limitReached", true);
+  }
+
+  // Khi cùng giá trần, ưu tiên quy tắc đăng ký trước nếu ví vẫn đủ tiền.
+  private boolean earlierRuleHasSameLimit(
+      List<JsonObject> rules, JsonObject current, AuctionListing auction, long max) {
+    for (JsonObject other : rules) {
+      if (other == current
+          || !other.get("active").getAsBoolean()
+          || number(other, "maxBid") != max) {
+        continue;
+      }
+      User user = context.state.users.get(text(other, "userId"));
+      if (wallets.availableForAuction(user, auction) >= max
+          && number(other, "order") < number(current, "order")) {
+        return true;
+      }
+    }
+    return false;
   }
 }

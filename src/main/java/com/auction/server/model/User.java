@@ -4,105 +4,79 @@ package com.auction.server.model;
 public abstract class User extends Entity {
   private static final long serialVersionUID = 1L;
 
-  private String passwordHash;
-  private String email;
-  private double balance;
-  private boolean active;
-
-  /** Tạo tài khoản hoạt động với mã định danh tự sinh. */
-  public User() {
-    super();
-    this.active = true;
-  }
+  private final String passwordHash;
+  private final String email;
+  private final Wallet wallet;
+  private boolean locked;
+  private boolean deleted;
 
   /** Tạo tài khoản với số dư bằng 0 và địa chỉ email trống. */
   public User(String id, String name, String passwordHash) {
-    this(id, name, passwordHash, "", 0.0);
+    this(id, name, passwordHash, "", 0);
   }
 
   /** Tạo tài khoản hoạt động từ thông tin định danh và số dư đã có. */
-  public User(String id, String name, String passwordHash, String email, double balance) {
+  public User(String id, String name, String passwordHash, String email, long balance) {
     super(id, name);
     this.passwordHash = passwordHash;
     this.email = email;
-    this.balance = balance;
-    this.active = true;
+    wallet = new Wallet(balance);
   }
 
   /** Trả về mã vai trò do lớp tài khoản cụ thể xác định. */
-  public abstract String getRoleName();
+  public abstract UserRole getRole();
 
-  public UserRole getRole() {
-    return UserRole.valueOf(getRoleName());
+  public String getRoleName() {
+    return getRole().name();
   }
 
   public String getPasswordHash() {
     return passwordHash;
   }
 
-  /** Đổi giá trị băm mật khẩu và ghi nhận thời điểm cập nhật. */
-  public void setPasswordHash(String passwordHash) {
-    this.passwordHash = passwordHash;
-    markAsUpdated();
-  }
-
   public String getUsername() {
     return getName();
-  }
-
-  /** Đổi tên đăng nhập và ghi nhận thời điểm cập nhật. */
-  public void setUsername(String username) {
-    setName(username);
   }
 
   public String getEmail() {
     return email;
   }
 
-  /** Đổi email và ghi nhận thời điểm cập nhật. */
-  public void setEmail(String email) {
-    this.email = email;
-    markAsUpdated();
-  }
-
-  public double getBalance() {
-    return balance;
-  }
-
-  /** Đổi số dư và ghi nhận thời điểm cập nhật. */
-  public void setBalance(double balance) {
-    this.balance = balance;
-    markAsUpdated();
+  /** Ví thực của tài khoản; mọi thay đổi số dư đi qua ví này. */
+  public Wallet wallet() {
+    return wallet;
   }
 
   public boolean isActive() {
-    return active;
+    return !locked && !deleted;
   }
 
-  /** Đổi trạng thái hoạt động của tài khoản và ghi nhận thời điểm cập nhật. */
-  public void setActive(boolean active) {
-    this.active = active;
-    markAsUpdated();
+  public boolean isLocked() {
+    return locked;
   }
 
-  /** Cộng một khoản tiền dương vào số dư của đối tượng. */
-  public void deposit(double amount) {
-    if (amount <= 0) {
-      throw new IllegalArgumentException("Số tiền nạp phải lớn hơn 0");
-    }
-    this.balance += amount;
-    markAsUpdated();
+  public boolean isDeleted() {
+    return deleted;
   }
 
-  /** Trừ một khoản tiền dương khi số dư của đối tượng đủ. */
-  public void deduct(double amount) {
-    if (amount <= 0) {
-      throw new IllegalArgumentException("Số tiền trừ phải lớn hơn 0");
-    }
-    if (this.balance < amount) {
-      throw new IllegalStateException("Số dư không đủ");
-    }
-    this.balance -= amount;
-    markAsUpdated();
+  /** Khóa quyền sử dụng tài khoản, kể cả phiên đã đăng nhập. */
+  public void lock() {
+    locked = true;
   }
+
+  /** Gỡ khóa tài khoản. */
+  public void unlock() {
+    locked = false;
+  }
+
+  /** Đánh dấu tài khoản đã xóa để giữ các tham chiếu lịch sử. */
+  public void delete() {
+    deleted = true;
+  }
+
+  /** Các quyền cần kiểm tra tại điểm thực thi lệnh. */
+  public enum Permission { SELL, MANAGE, PARTICIPATE }
+
+  /** Kiểm tra quyền theo loại tài khoản hiện tại. */
+  public abstract boolean can(Permission permission);
 }

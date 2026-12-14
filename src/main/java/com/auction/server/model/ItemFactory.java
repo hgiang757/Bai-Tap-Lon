@@ -111,8 +111,7 @@ public abstract class ItemFactory {
     private final String category;
 
     CategoryItem(String id, String name, String description, Seller owner, String category) {
-      super(id, name, description, 0, "");
-      setSeller(owner);
+      super(id, name, description, owner);
       this.category = category;
     }
 

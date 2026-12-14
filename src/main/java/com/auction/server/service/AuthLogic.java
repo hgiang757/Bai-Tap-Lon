@@ -1,7 +1,6 @@
 package com.auction.server.service;
 
 import static com.auction.server.service.AuctionContext.error;
-import static com.auction.server.service.AuctionContext.number;
 import static com.auction.server.service.AuctionContext.requireRole;
 import static com.auction.server.service.AuctionContext.required;
 import static com.auction.shared.JsonProtocol.isString;
@@ -9,10 +8,8 @@ import static com.auction.shared.JsonProtocol.obj;
 import static com.auction.shared.JsonProtocol.text;
 
 import com.auction.server.exception.AuthenticationException;
-import com.auction.server.model.Admin;
-import com.auction.server.model.Bidder;
-import com.auction.server.model.Seller;
 import com.auction.server.model.User;
+import com.auction.server.model.User.Permission;
 import com.google.gson.JsonObject;
 import java.time.Duration;
 import java.time.Instant;
@@ -49,55 +46,37 @@ final class AuthLogic {
     }
   }
 
-  JsonObject authenticatedUser(String token) {
+  User authenticatedUser(String token) {
     Session s = sessions.get(token);
     if (s == null || !context.clock.instant().isBefore(s.expires())) {
       sessions.remove(token);
       throw error("UNAUTHENTICATED", "Session expired");
     }
-    JsonObject u = context.collection("users").getAsJsonObject(s.userId());
-    if (u == null || u.get("locked").getAsBoolean() || u.get("deleted").getAsBoolean()) {
+    User u = context.state.users.get(s.userId());
+    if (u == null || !u.isActive()) {
       throw error("UNAUTHENTICATED", "Account unavailable");
     }
     return u;
   }
 
-  JsonObject publicUser(JsonObject u) {
-    JsonObject result = u.deepCopy();
+  JsonObject publicUser(User u) {
+    JsonObject result = StateJsonMapper.accountJson(context.state, u);
     result.remove("passwordHash");
     return result;
   }
 
-  JsonObject createUser(
+  User createUser(
       String username, String password, String fullName, String email, String role, long balance) {
     String hash = Passwords.hash(password);
-    User account =
-        switch (role) {
-          case "ADMIN" -> new Admin(context.id(), username, hash);
-          case "SELLER" -> new Seller(context.id(), username, hash);
-          case "BIDDER" -> new Bidder(context.id(), username, hash);
-          default -> throw error("VALIDATION_ERROR", "Unknown role");
-        };
-    JsonObject u = obj(
-        "id", account.getId(),
-        "username", account.getName(),
-        "fullName", fullName,
-        "email", email,
-        "role", account.getRoleName(),
-        "passwordHash", account.getPasswordHash(),
-        "balance", balance,
-        "locked", false,
-        "deleted", false,
-        "createdAt", context.now());
-    context.collection("users").add(text(u, "id"), u);
-    return u;
+    return context.state.addAccount(role, context.id(), username, hash, email, balance,
+        obj("fullName", fullName, "createdAt", context.now()));
   }
 
   JsonObject login(JsonObject payload) {
     // Trường username chấp nhận cả tên tài khoản và email.
     String loginName = required(payload, "username", 254);
     String password = extractPassword(payload);
-    JsonObject user = findUserByUsernameOrEmail(loginName);
+    User user = findUserByUsernameOrEmail(loginName);
 
     // Trả cùng một lỗi để tránh tiết lộ tài khoản nào tồn tại hoặc đang bị khóa.
     if (!canLogin(user, password)) {
@@ -113,24 +92,24 @@ final class AuthLogic {
     return isString(value) ? value.getAsString() : "";
   }
 
-  private JsonObject findUserByUsernameOrEmail(String loginName) {
-    for (JsonObject user : context.values("users")) {
-      if (text(user, "username").equalsIgnoreCase(loginName)
-          || text(user, "email").equalsIgnoreCase(loginName)) {
+  private User findUserByUsernameOrEmail(String loginName) {
+    for (User user : context.state.users.values()) {
+      if (user.getUsername().equalsIgnoreCase(loginName)
+          || user.getEmail().equalsIgnoreCase(loginName)) {
         return user;
       }
     }
     return null;
   }
 
-  private static boolean canLogin(JsonObject user, String password) {
-    if (user == null || user.get("locked").getAsBoolean() || user.get("deleted").getAsBoolean()) {
+  private static boolean canLogin(User user, String password) {
+    if (user == null || !user.isActive()) {
       return false;
     }
     if (password.isEmpty() || password.length() > 128) {
       return false;
     }
-    return Passwords.verify(password, text(user, "passwordHash"));
+    return Passwords.verify(password, user.getPasswordHash());
   }
 
   private void ensureSessionCapacity() {
@@ -144,10 +123,10 @@ final class AuthLogic {
     }
   }
 
-  private JsonObject createSessionFor(JsonObject user) {
+  private JsonObject createSessionFor(User user) {
     String token = context.id() + context.id();
     Instant expiresAt = context.clock.instant().plus(Duration.ofHours(12));
-    sessions.put(token, new Session(text(user, "id"), expiresAt));
+    sessions.put(token, new Session(user.getId(), expiresAt));
     return obj("token", token, "expiresAt", expiresAt, "user", publicUser(user));
   }
 
@@ -173,35 +152,35 @@ final class AuthLogic {
 
   private boolean usernameOrEmailExists(String username, String email) {
     // Duyệt cả tài khoản đã xóa để tránh cấp lại tên đăng nhập hoặc email.
-    for (JsonObject user : context.values("users")) {
-      if (text(user, "username").equalsIgnoreCase(username)
-          || text(user, "email").equalsIgnoreCase(email)) {
+    for (User user : context.state.users.values()) {
+      if (user.getUsername().equalsIgnoreCase(username)
+          || user.getEmail().equalsIgnoreCase(email)) {
         return true;
       }
     }
     return false;
   }
 
-  JsonObject manageUser(JsonObject actor, JsonObject payload, String action) {
-    requireRole(actor, "ADMIN");
+  JsonObject manageUser(User actor, JsonObject payload, String action) {
+    requireRole(actor, Permission.MANAGE);
     String userId = required(payload, "userId", 100);
-    JsonObject user = context.collection("users").getAsJsonObject(userId);
-    if (user == null || user.get("deleted").getAsBoolean()) {
+    User user = context.state.users.get(userId);
+    if (user == null || user.isDeleted()) {
       throw error("NOT_FOUND", "User not found");
     }
-    if (userId.equals(text(actor, "id"))) {
+    if (userId.equals(actor.getId())) {
       throw error("FORBIDDEN", "Cannot modify your own admin account");
     }
 
     switch (action) {
-      case "LOCK_USER" -> user.addProperty("locked", true);
-      case "UNLOCK_USER" -> user.addProperty("locked", false);
+      case "LOCK_USER" -> user.lock();
+      case "UNLOCK_USER" -> user.unlock();
       case "DELETE_USER" -> {
         requireNoActiveAuctionObligations(userId);
-        if (number(user, "balance") > 0) {
+        if (user.wallet().balance() > 0) {
           throw error("WALLET_BALANCE_NOT_ZERO", "Withdraw the remaining balance before deletion");
         }
-        user.addProperty("deleted", true);
+        user.delete();
       }
       case "CHANGE_USER_ROLE" -> {
         requireNoActiveAuctionObligations(userId);
@@ -209,7 +188,7 @@ final class AuthLogic {
         if (!Set.of("ADMIN", "BIDDER", "SELLER").contains(role)) {
           throw error("VALIDATION_ERROR", "Unknown role");
         }
-        user.addProperty("role", role);
+        user = context.state.changeRole(user, role);
       }
       default -> throw error("UNKNOWN_ACTION", action);
     }
@@ -227,9 +206,9 @@ final class AuthLogic {
     if (wallets.heldBalance(userId) > 0) {
       throw error("CONFLICT", "Account has active auction obligations");
     }
-    for (JsonObject auction : context.values("auctions")) {
-      if (text(auction, "sellerId").equals(userId)
-          && Set.of("OPEN", "RUNNING").contains(text(auction, "status"))) {
+    for (AuctionListing auction : context.state.auctions.values()) {
+      if (auction.terms.sellerId().equals(userId)
+          && auction.terms.status().isActive()) {
         throw error("CONFLICT", "Account has active auction obligations");
       }
     }

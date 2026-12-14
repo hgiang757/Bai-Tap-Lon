@@ -9,10 +9,11 @@ import static com.auction.shared.JsonProtocol.text;
 
 import com.auction.server.assistant.AuctionProduct;
 import com.auction.server.assistant.AuctionProduct.BidPoint;
-import com.auction.server.dao.AuctionJsonMapper;
 import com.auction.server.dao.AuctionRepository;
 import com.auction.server.exception.ApiException;
 import com.auction.server.model.AuctionStatus;
+import com.auction.server.model.User;
+import com.auction.server.model.User.Permission;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
@@ -82,24 +83,8 @@ public final class AuctionService implements AutoCloseable {
     this.settlement = new SettlementLogic(context, wallets);
     this.publisher = publisher;
     try {
-      context.state = repository.load();
-      if (context.state == null) {
-        context.state =
-            obj(
-                "schemaVersion",
-                1,
-                "version",
-                0L,
-                "users",
-                new JsonObject(),
-                "auctions",
-                new JsonObject(),
-                "rules",
-                new JsonObject(),
-                "commands",
-                new JsonObject(),
-                "transactions",
-                new JsonArray());
+      JsonObject saved = repository.load();
+      if (saved == null) {
         String adminPassword = System.getenv("AUCTION_ADMIN_PASSWORD");
         if (adminPassword == null || adminPassword.isBlank()) {
           if (!demo) {
@@ -114,9 +99,13 @@ public final class AuctionService implements AutoCloseable {
         if (demo) {
           seedDemo();
         }
-        repository.save(context.state);
+        saved = StateJsonMapper.snapshot(context.state);
+        AuctionStateValidator.validate(saved);
+        repository.save(saved);
+      } else {
+        AuctionStateValidator.validate(saved);
+        context.state = StateJsonMapper.restore(saved);
       }
-      AuctionStateValidator.validate(context.state);
     } catch (IOException | RuntimeException e) {
       try {
         repository.close();
@@ -134,7 +123,7 @@ public final class AuctionService implements AutoCloseable {
 
   /** Xác thực phiên đăng nhập và trả về mã tài khoản. */
   public synchronized String authenticatedUserId(String token) {
-    return text(auth.authenticatedUser(token), "id");
+    return auth.authenticatedUser(token).getId();
   }
 
   /** Mã tài khoản và thông tin được phép đọc trong phòng đấu giá. */
@@ -144,29 +133,26 @@ public final class AuctionService implements AutoCloseable {
   public synchronized AssistantContext assistantContext(String token, JsonObject payload) {
     String userId = authenticatedUserId(token);
     // Giống GET_ROOM_SNAPSHOT, người đã đăng nhập được đọc phòng chưa lưu trữ.
-    JsonObject auction = context.auction(payload);
-    var snapshot = AuctionJsonMapper.auction(auction);
+    AuctionListing listing = context.auction(payload);
+    var snapshot = listing.terms;
     var now = context.now();
-    JsonArray bids = auction.getAsJsonArray("bids");
     List<BidPoint> recentBids = new ArrayList<>();
-    for (int i = Math.max(0, bids.size() - ASSISTANT_HISTORY_LIMIT); i < bids.size(); i++) {
-      JsonObject bid = bids.get(i).getAsJsonObject();
-      recentBids.add(new BidPoint(number(bid, "amount"),
-          LocalDateTime.parse(text(bid, "timestamp"))));
+    for (var bid : listing.recentBids(ASSISTANT_HISTORY_LIMIT)) {
+      recentBids.add(new BidPoint(bid.amount(), bid.timestamp()));
     }
     return new AssistantContext(
         userId,
         new AuctionProduct(
-            text(auction, "id"),
-            text(auction, "itemId"),
-            text(auction, "name"),
-            text(auction, "category"),
-            text(auction, "description"),
-            text(auction, "condition"),
-            text(auction, "status"),
-            number(auction, "startingPrice"),
-            number(auction, "currentPrice"),
-            number(auction, "minBidStep"),
+            snapshot.id(),
+            listing.item.getId(),
+            listing.item.getName(),
+            listing.item.getCategory(),
+            listing.item.getDescription(),
+            text(listing.metadata, "condition"),
+            snapshot.status().name(),
+            listing.item.getStartingPrice(),
+            snapshot.currentPrice(),
+            snapshot.minBidStep(),
             snapshot.minimumNextBid(),
             snapshot.totalBids(),
             snapshot.status() == AuctionStatus.RUNNING
@@ -185,11 +171,11 @@ public final class AuctionService implements AutoCloseable {
 
   private JsonObject execute(String action, String token, String commandId, JsonObject payload,
       LocalDateTime acceptedAt) {
-    JsonObject before = context.state.deepCopy();
+    JsonObject before = StateJsonMapper.snapshot(context.state);
     context.events = new ArrayList<>();
     try {
       settlement.refreshAuctions(acceptedAt);
-      JsonObject user = null;
+      User user = null;
       if (!ACTIONS_WITHOUT_SESSION.contains(action)) {
         user = auth.authenticatedUser(token);
       }
@@ -203,7 +189,7 @@ public final class AuctionService implements AutoCloseable {
         }
       }
       JsonObject response = dispatchAction(action, token, user, payload, acceptedAt);
-      response.addProperty("version", number(context.state, "version"));
+      response.addProperty("version", number(context.state.auxiliary, "version"));
       response.addProperty("serverTime", context.now().toString());
       if (commandKey != null) {
         rememberCommand(commandKey, action, fingerprint, response);
@@ -222,17 +208,17 @@ public final class AuctionService implements AutoCloseable {
               "serverTime",
               context.now()));
     } catch (RuntimeException e) {
-      context.state = before;
+      context.state = StateJsonMapper.restore(before);
       throw e;
     }
   }
 
   /** Tạo khóa định danh yêu cầu để nhận biết lần gửi lại. */
-  private String createCommandKey(JsonObject user, String commandId) {
+  private String createCommandKey(User user, String commandId) {
     if (commandId == null || !commandId.matches("[a-zA-Z0-9_-]{8,100}")) {
       throw error("VALIDATION_ERROR", "A stable commandId (8-100 safe characters) is required");
     }
-    return (user == null ? "register" : text(user, "id")) + ":" + commandId;
+    return (user == null ? "register" : user.getId()) + ":" + commandId;
   }
 
   /** Trả phản hồi cũ nếu đây là lần gửi lại hợp lệ; trả null nếu lệnh chưa từng chạy. */
@@ -269,14 +255,17 @@ public final class AuctionService implements AutoCloseable {
 
   /** Chạy nghiệp vụ; nếu bị từ chối thì bỏ các thay đổi phát sinh riêng từ yêu cầu này. */
   private JsonObject dispatchAction(
-      String action, String token, JsonObject user, JsonObject payload, LocalDateTime acceptedAt) {
-    JsonObject stateAfterRefresh = context.state.deepCopy();
+      String action, String token, User user, JsonObject payload, LocalDateTime acceptedAt) {
+    JsonObject stateAfterRefresh = StateJsonMapper.snapshot(context.state);
     int refreshEventCount = context.events.size();
     try {
       return obj(
           "success", true, "result", handleAction(action, token, user, payload, acceptedAt));
     } catch (ApiException e) {
-      context.state = stateAfterRefresh;
+      // Một yêu cầu bị từ chối trước khi sửa dữ liệu vẫn giữ đúng các instance đang dùng.
+      if (!StateJsonMapper.snapshot(context.state).equals(stateAfterRefresh)) {
+        context.state = StateJsonMapper.restore(stateAfterRefresh);
+      }
       context.events = new ArrayList<>(context.events.subList(0, refreshEventCount));
       return obj("success", false, "errorCode", e.code(), "message", e.getMessage());
     }
@@ -285,11 +274,12 @@ public final class AuctionService implements AutoCloseable {
   // Chỉ thông báo sau khi lưu thành công; khi lưu lỗi, khôi phục toàn bộ bản chụp trạng thái.
   private JsonObject commit(JsonObject before, JsonObject response) {
     try {
-      if (!context.state.equals(before)) {
-        repository.save(context.state);
+      JsonObject after = StateJsonMapper.snapshot(context.state);
+      if (!after.equals(before)) {
+        repository.save(after);
       }
     } catch (IOException e) {
-      context.state = before;
+      context.state = StateJsonMapper.restore(before);
       context.events.clear();
       System.err.println("State commit failed: " + e.getMessage());
       throw new ApiException("STORAGE_ERROR", "Unable to commit; operation rolled back", e);
@@ -315,7 +305,7 @@ public final class AuctionService implements AutoCloseable {
 
   // Chuyển yêu cầu cho lớp nghiệp vụ khi đang giữ khóa của dịch vụ.
   private JsonElement handleAction(
-      String action, String token, JsonObject user, JsonObject p, LocalDateTime acceptedAt) {
+      String action, String token, User user, JsonObject p, LocalDateTime acceptedAt) {
     return switch (action) {
       case "PING" -> obj("status", "OK");
       case "REGISTER" -> auth.register(p);
@@ -327,33 +317,33 @@ public final class AuctionService implements AutoCloseable {
       case "GET_ME" -> auth.publicUser(user);
       case "LIST_AUCTIONS" -> products.listAuctions(p, null);
       case "LIST_MY_PRODUCTS" -> {
-        requireRole(user, "SELLER");
-        yield products.listAuctions(p, text(user, "id"));
+        requireRole(user, Permission.SELL);
+        yield products.listAuctions(p, user.getId());
       }
       case "GET_AUCTION" -> context.snapshot(context.auction(p));
-      case "GET_BID_HISTORY" -> context.auction(p).getAsJsonArray("bids").deepCopy();
+      case "GET_BID_HISTORY" -> context.auction(p).history();
       case "GET_ROOM_SNAPSHOT" -> {
-        JsonObject a = context.auction(p);
-        yield obj("auction", context.snapshot(a), "bids", a.getAsJsonArray("bids").deepCopy());
+        AuctionListing a = context.auction(p);
+        yield obj("auction", context.snapshot(a), "bids", a.history());
       }
       case "CREATE_PRODUCT_AUCTION" -> products.createAuction(user, p);
       case "UPDATE_PRODUCT_AUCTION" -> products.updateAuction(user, p);
       case "DELETE_PRODUCT_AUCTION" -> {
-        JsonObject a = context.auction(p);
+        AuctionListing a = context.auction(p);
         products.owner(user, a);
         products.editable(a);
-        a.addProperty("deleted", true);
+        a.markDeleted();
         context.event("AUCTION_DELETED", a, "");
         yield context.snapshot(a);
       }
       case "PLACE_BID" -> bidding.placeBid(user, p, acceptedAt);
       case "SET_MY_AUTO_BID" -> bidding.setAuto(user, p, acceptedAt);
       case "CANCEL_MY_AUTO_BID" -> {
-        JsonObject a = context.auction(p);
+        AuctionListing a = context.auction(p);
         JsonObject rule = bidding.rule(user, a);
         if (rule != null) {
           rule.addProperty("active", false);
-          context.event("AUTO_BID_CHANGED", a, text(user, "id"));
+          context.event("AUTO_BID_CHANGED", a, user.getId());
         }
         yield rule == null ? JsonNull.INSTANCE : rule.deepCopy();
       }
@@ -373,46 +363,46 @@ public final class AuctionService implements AutoCloseable {
         JsonObject c =
             context
                 .collection("commands")
-                .getAsJsonObject(text(user, "id") + ":" + required(p, "commandId", 100));
+                .getAsJsonObject(user.getId() + ":" + required(p, "commandId", 100));
         yield c == null
             ? obj("status", "NOT_FOUND")
             : obj("status", text(c, "status"), "response", c.get("response").deepCopy());
       }
       case "LIST_USERS" -> {
-        requireRole(user, "ADMIN");
+        requireRole(user, Permission.MANAGE);
         JsonArray a = new JsonArray();
-        context.values("users").stream()
-            .filter(u -> !u.get("deleted").getAsBoolean())
+        context.state.users.values().stream()
+            .filter(u -> !u.isDeleted())
             .forEach(u -> a.add(auth.publicUser(u)));
         yield a;
       }
       case "ADMIN_LIST_AUCTIONS" -> {
-        requireRole(user, "ADMIN");
+        requireRole(user, Permission.MANAGE);
         yield products.listAuctions(p, null);
       }
       case "LOCK_USER", "UNLOCK_USER", "CHANGE_USER_ROLE", "DELETE_USER" ->
           auth.manageUser(user, p, action);
       case "CANCEL_AUCTION" -> settlement.cancel(user, p);
       case "DELETE_AUCTION" -> {
-        requireRole(user, "ADMIN");
-        JsonObject a = context.auction(p);
-        if (!text(a, "status").equals("CANCELED")) {
+        requireRole(user, Permission.MANAGE);
+        AuctionListing a = context.auction(p);
+        if (a.terms.status() != AuctionStatus.CANCELED) {
           throw error("CONFLICT", "Only canceled auctions may be archived");
         }
-        a.addProperty("deleted", true);
+        a.markDeleted();
         context.event("AUCTION_DELETED", a, "");
         yield context.snapshot(a);
       }
       case "GET_IMAGE" -> {
-        JsonObject a = context.auction(p);
-        yield obj("imageBase64", text(a, "imageBase64"), "imageType", text(a, "imageType"));
+        AuctionListing a = context.auction(p);
+        yield obj("imageBase64", a.item.imageBase64(), "imageType", a.item.imageType());
       }
       default -> throw error("UNKNOWN_ACTION", "Unknown action: " + action);
     };
   }
 
   private void seedDemo() {
-    JsonObject bidder =
+    User bidder =
         auth.createUser(
             "bidder_hieu",
             "Bidder12345",
@@ -422,7 +412,7 @@ public final class AuctionService implements AutoCloseable {
             100_000_000);
     auth.createUser(
         "bidder_vip99", "Bidder12345", "Người đấu giá 2", "vip@auction.vn", "BIDDER", 300_000_000);
-    JsonObject seller =
+    User seller =
         auth.createUser(
             "seller_hieu", "Seller12345", "Người bán", "seller@auction.vn", "SELLER", 0);
     for (String category :

@@ -5,22 +5,22 @@ public class Admin extends User {
   private static final long serialVersionUID = 1L;
 
   /** Khởi tạo thông tin cơ sở của tài khoản quản trị. */
-  public Admin() {
-    super();
-  }
-
-  /** Khởi tạo thông tin cơ sở của tài khoản quản trị. */
   public Admin(String id, String name, String passwordHash) {
     super(id, name, passwordHash);
   }
 
-  /** Khởi tạo thông tin cơ sở của tài khoản quản trị. */
-  public Admin(String id, String name, String passwordHash, String email) {
-    super(id, name, passwordHash, email, 0.0);
+  /** Khôi phục tài khoản quản trị và số dư từ trạng thái đã lưu. */
+  public Admin(String id, String name, String passwordHash, String email, long balance) {
+    super(id, name, passwordHash, email, balance);
   }
 
   @Override
-  public String getRoleName() {
-    return "ADMIN";
+  public boolean can(Permission permission) {
+    return permission == Permission.MANAGE;
+  }
+
+  @Override
+  public UserRole getRole() {
+    return UserRole.ADMIN;
   }
 }

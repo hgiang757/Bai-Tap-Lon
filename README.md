@@ -96,6 +96,12 @@ java "-Dauction.host=127.0.0.1" "-Dauction.port=8888" -cp target/digital-auction
 | `src/test/` | Kiểm thử nghiệp vụ, socket, giao diện JavaFX, tích hợp client–server và script khởi động Windows. |
 | `pom.xml`, `config/`, `.github/workflows/` | Cấu hình Maven, Checkstyle và quy trình kiểm thử tự động. |
 
+### Trạng thái trên server
+
+Khi khởi động, `StateJsonMapper` khôi phục tài khoản và phiên đấu giá từ `state.json` vào `AuctionState`. Mỗi tài khoản giữ một `Wallet`. Mỗi `AuctionListing` giữ sản phẩm do `ItemFactory` tạo, trạng thái giá của `Auction` và lịch sử `BidTransaction`. Khi người bán sửa sản phẩm cùng danh mục, server cập nhật trực tiếp `Item` đang gắn với phiên. Khi đổi danh mục, factory tạo đối tượng thuộc lớp phù hợp và giữ mã sản phẩm.
+
+`AuctionService` xử lý yêu cầu dưới khóa giao dịch chung. Khi đặt giá, `BiddingLogic` kiểm tra quyền của tài khoản, luật của phiên và số dư khả dụng. Server cập nhật phiên, ghi lượt đặt giá rồi lưu bản chụp JSON trước khi phát sự kiện cho client. Nếu lưu thất bại, server khôi phục trạng thái trước giao dịch. Quy tắc đặt giá tự động, lịch sử giao dịch ví và kết quả lệnh đã xử lý vẫn dùng JSON trong RAM.
+
 ## Video demo
 
 Nhóm sẽ bổ sung liên kết video tại đây.

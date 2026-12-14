@@ -35,7 +35,6 @@ class CustomExceptionTest {
   @Test
   void unknownLoginHasTheSpecificExceptionAndExistingCode() {
     var context = new AuctionContext(Clock.systemUTC());
-    context.state = obj("users", obj());
     var auth = new AuthLogic(context, new WalletLogic(context));
     var error =
         assertThrows(

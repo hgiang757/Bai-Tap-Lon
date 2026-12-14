@@ -7,7 +7,8 @@ import static com.auction.server.service.AuctionContext.number;
 import static com.auction.shared.JsonProtocol.obj;
 import static com.auction.shared.JsonProtocol.text;
 
-import com.auction.server.dao.AuctionJsonMapper;
+import com.auction.server.model.User;
+import com.auction.server.model.User.Permission;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
@@ -20,90 +21,90 @@ final class WalletLogic {
   }
 
   // Tiền khả dụng = tổng số dư - tiền giữ ở các phiên đang dẫn đầu.
-  JsonObject wallet(JsonObject user) {
-    long total = number(user, "balance");
-    long held = heldBalance(text(user, "id"));
+  JsonObject wallet(User user) {
+    long total = user.wallet().balance();
+    long held = heldBalance(user.getId());
     return obj(
-        "balance",
-        total,
-        "held",
-        held,
-        "available",
-        total - held,
-        "version",
-        number(context.state, "version"));
+        "balance", total,
+        "held", held,
+        "available", total - held,
+        "version", number(context.state.auxiliary, "version"));
   }
 
   long heldBalance(String userId) {
-    return context.values("auctions").stream()
-        .map(AuctionJsonMapper::auction)
-        .mapToLong(a -> a.heldBy(userId))
-        .sum();
+    long totalHeld = 0;
+    for (AuctionListing listing : context.state.auctions.values()) {
+      var auction = listing.terms;
+      // heldBy trả về giá đang giữ nếu người dùng dẫn đầu phiên chưa quyết toán.
+      totalHeld += auction.heldBy(userId);
+    }
+    return totalHeld;
   }
 
-  long availableForAuction(JsonObject u, JsonObject a) {
-    var auction = AuctionJsonMapper.auction(a);
-    return number(u, "balance")
-        - heldBalance(text(u, "id"))
-        + (auction.isLeading(text(u, "id")) ? auction.currentPrice() : 0);
+  long availableForAuction(User user, AuctionListing listing) {
+    String userId = user.getId();
+    var auction = listing.terms;
+    long available = user.wallet().balance() - heldBalance(userId);
+
+    // Khi nâng giá ở phiên mình đang dẫn, người dùng được dùng lại khoản đã giữ ở phiên này.
+    if (auction.isLeading(userId)) {
+      available += auction.currentPrice();
+    }
+    return available;
   }
 
-  void log(JsonObject user, String type, long amount, String auctionId) {
-    context
-        .state
-        .getAsJsonArray("transactions")
-        .add(
-            obj(
-                "id",
-                context.id(),
-                "username",
-                text(user, "username"),
-                "userId",
-                text(user, "id"),
-                "type",
-                type,
-                "amount",
-                amount,
-                "balanceAfter",
-                number(user, "balance"),
-                "timestamp",
-                context.now(),
-                "status",
-                "Thành công",
-                "note",
-                "",
-                "auctionId",
-                auctionId));
-    context.event("WALLET_CHANGED", null, text(user, "id"));
+  void log(User user, String type, long amount, String auctionId) {
+    String userId = user.getId();
+    JsonObject transaction = obj(
+        "id", context.id(),
+        "username", user.getUsername(),
+        "userId", userId,
+        "type", type,
+        "amount", amount,
+        "balanceAfter", user.wallet().balance(),
+        "timestamp", context.now(),
+        "status", "Thành công",
+        "note", "",
+        "auctionId", auctionId);
+    context.state.auxiliary.getAsJsonArray("transactions").add(transaction);
+    context.event("WALLET_CHANGED", null, userId);
   }
 
-  JsonArray history(JsonObject u) {
-    JsonArray out = new JsonArray();
-    JsonArray all = context.state.getAsJsonArray("transactions");
-    for (int i = all.size() - 1; i >= 0; i--) {
-      if (text(all.get(i).getAsJsonObject(), "userId").equals(text(u, "id"))) {
-        out.add(all.get(i).deepCopy());
+  JsonArray history(User user) {
+    String userId = user.getId();
+    JsonArray transactions = context.state.auxiliary.getAsJsonArray("transactions");
+    JsonArray userHistory = new JsonArray();
+
+    // Duyệt từ cuối để giao dịch mới nhất xuất hiện trước.
+    for (int i = transactions.size() - 1; i >= 0; i--) {
+      JsonObject transaction = transactions.get(i).getAsJsonObject();
+      if (text(transaction, "userId").equals(userId)) {
+        userHistory.add(transaction.deepCopy());
       }
     }
-    return out;
+    return userHistory;
   }
 
-  JsonObject transfer(JsonObject user, JsonObject p, boolean deposit) {
-    if (text(user, "role").equals("ADMIN")) {
+  JsonObject transfer(User user, JsonObject p, boolean deposit) {
+    if (!user.can(Permission.PARTICIPATE)) {
       throw error("FORBIDDEN", "Admin cannot use participant wallet");
     }
     long amount = money(p, "amount");
-    long balance = number(user, "balance");
+    long balance = user.wallet().balance();
     if (deposit && amount < 10_000) {
       throw error("VALIDATION_ERROR", "Minimum deposit is 10000 VND");
     }
-    if (!deposit && amount > balance - heldBalance(text(user, "id"))) {
+    if (!deposit && amount > balance - heldBalance(user.getId())) {
       throw error("INSUFFICIENT_FUNDS", "Insufficient available funds");
     }
     if (deposit && balance > MAX_MONEY - amount) {
       throw error("WALLET_LIMIT_EXCEEDED", "Wallet limit exceeded");
     }
-    user.addProperty("balance", deposit ? balance + amount : balance - amount);
+    if (deposit) {
+      user.wallet().deposit(amount);
+    } else {
+      user.wallet().withdraw(amount);
+    }
     log(user, deposit ? "DEPOSIT" : "WITHDRAW", amount, "");
     return wallet(user);
   }

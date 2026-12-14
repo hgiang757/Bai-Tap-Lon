@@ -2,11 +2,10 @@ package com.auction.server.service;
 
 import static com.auction.shared.JsonProtocol.isString;
 import static com.auction.shared.JsonProtocol.obj;
-import static com.auction.shared.JsonProtocol.text;
 
-import com.auction.server.dao.AuctionJsonMapper;
 import com.auction.server.exception.ApiException;
-import com.google.gson.JsonArray;
+import com.auction.server.model.User;
+import com.auction.server.model.User.Permission;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import java.time.Clock;
@@ -17,14 +16,14 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Giữ bản chụp trạng thái dùng chung và các sự kiện chờ phát. Mọi yêu cầu và lần cập nhật
+ * Giữ trạng thái đối tượng dùng chung và các sự kiện chờ phát. Mọi yêu cầu và lần cập nhật
  * theo lịch đều chạy dưới khóa của {@code AuctionService}. Khi giao dịch được hoàn tác,
- * lớp dịch vụ thay bản chụp ở đây để các lớp nghiệp vụ dùng đúng trạng thái hiện hành.
+ * lớp dịch vụ khôi phục các đối tượng ở đây để các lớp nghiệp vụ dùng đúng trạng thái hiện hành.
  */
 final class AuctionContext {
   static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
   static final long MAX_MONEY = 9_000_000_000_000L;
-  JsonObject state;
+  AuctionState state = new AuctionState();
   List<JsonObject> events = new ArrayList<>();
   final Clock clock;
 
@@ -64,14 +63,14 @@ final class AuctionContext {
     return n;
   }
 
-  static void requireRole(JsonObject user, String role) {
-    if (!text(user, "role").equals(role)) {
-      throw error("FORBIDDEN", "Requires " + role);
+  static void requireRole(User user, Permission permission) {
+    if (!user.can(permission)) {
+      throw error("FORBIDDEN", "Requires " + (permission == Permission.SELL ? "SELLER" : "ADMIN"));
     }
   }
 
   JsonObject collection(String name) {
-    return state.getAsJsonObject(name);
+    return state.auxiliary.getAsJsonObject(name);
   }
 
   List<JsonObject> values(String name) {
@@ -92,28 +91,23 @@ final class AuctionContext {
     return UUID.randomUUID().toString();
   }
 
-  JsonObject auction(JsonObject p) {
-    JsonObject a = collection("auctions").getAsJsonObject(required(p, "auctionId", 100));
-    if (a == null || a.get("deleted").getAsBoolean()) {
+  AuctionListing auction(JsonObject p) {
+    AuctionListing a = state.auctions.get(required(p, "auctionId", 100));
+    if (a == null || a.deleted()) {
       throw error("NOT_FOUND", "Auction not found");
     }
     return a;
   }
 
-  JsonObject snapshot(JsonObject a) {
-    JsonObject copy = a.deepCopy();
-    copy.remove("bids");
-    copy.remove("imageBase64");
-    copy.addProperty("hasImage", !text(a, "imageBase64").isEmpty());
-    copy.addProperty("minNextBid", AuctionJsonMapper.auction(a).minimumNextBid());
-    return copy;
+  JsonObject snapshot(AuctionListing auction) {
+    return StateJsonMapper.listingJson(auction, false);
   }
 
-  void event(String type, JsonObject auction, String userId) {
-    long version = number(state, "version") + 1;
-    state.addProperty("version", version);
+  void event(String type, AuctionListing auction, String userId) {
+    long version = number(state.auxiliary, "version") + 1;
+    state.auxiliary.addProperty("version", version);
     if (auction != null) {
-      auction.addProperty("version", version);
+      auction.metadata.addProperty("version", version);
     }
     JsonObject emitted =
         obj(
@@ -128,14 +122,13 @@ final class AuctionContext {
             "serverTime",
             now(),
             "auctionId",
-            auction == null ? "" : text(auction, "id"),
+            auction == null ? "" : auction.terms.id(),
             "userId",
             userId,
             "auction",
             auction == null ? JsonNull.INSTANCE : snapshot(auction));
     if (type.equals("BID_PLACED")) {
-      JsonArray bids = auction.getAsJsonArray("bids");
-      emitted.add("bid", bids.get(bids.size() - 1).deepCopy());
+      emitted.add("bid", auction.latestBid());
     }
     events.add(emitted);
   }

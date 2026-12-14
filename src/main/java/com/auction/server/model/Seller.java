@@ -1,14 +1,8 @@
 package com.auction.server.model;
 
-/** Đại diện cho tài khoản người bán cùng điểm đánh giá. */
+/** Đại diện cho tài khoản người bán. */
 public class Seller extends User {
   private static final long serialVersionUID = 1L;
-  private double rating = 5.0;
-
-  /** Khởi tạo thông tin cơ sở của tài khoản người bán. */
-  public Seller() {
-    super();
-  }
 
   /** Khởi tạo thông tin cơ sở của tài khoản người bán. */
   public Seller(String id, String name, String passwordHash) {
@@ -16,22 +10,17 @@ public class Seller extends User {
   }
 
   /** Khởi tạo thông tin cơ sở của tài khoản người bán. */
-  public Seller(String id, String name, String passwordHash, String email, double balance) {
+  public Seller(String id, String name, String passwordHash, String email, long balance) {
     super(id, name, passwordHash, email, balance);
   }
 
   @Override
-  public String getRoleName() {
-    return "SELLER";
+  public boolean can(Permission permission) {
+    return permission == Permission.SELL || permission == Permission.PARTICIPATE;
   }
 
-  public double getRating() {
-    return rating;
-  }
-
-  /** Giới hạn điểm đánh giá người bán từ 0 đến 5. */
-  public void setRating(double rating) {
-    this.rating = Math.max(0.0, Math.min(5.0, rating));
-    markAsUpdated();
+  @Override
+  public UserRole getRole() {
+    return UserRole.SELLER;
   }
 }

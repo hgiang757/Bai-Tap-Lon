@@ -7,7 +7,7 @@ import java.time.LocalDateTime;
 
 /**
  * Luật đấu giá cho một bản chụp trạng thái bất biến. Lớp dịch vụ quản lý ví, lưu dữ liệu
- * và giữ khóa, đồng thời dựng lại đối tượng trong mỗi giao dịch để tránh dùng trạng thái cũ.
+ * và giữ khóa. Phiên giữ bản chụp mới sau mỗi lượt đặt giá.
  */
 public record Auction(
     String id,
@@ -48,9 +48,19 @@ public record Auction(
     return currentPrice + minBidStep;
   }
 
+  /** Kiểm tra quyền đặt giá trực tiếp trên đối tượng tài khoản và đồng hồ máy chủ. */
+  public void requireBidder(User bidder, LocalDateTime time) {
+    requireBidder(bidder.getId(), bidder.can(User.Permission.PARTICIPATE), time);
+  }
+
   /** Kiểm tra quyền đặt giá theo đồng hồ máy chủ và tài khoản đã xác thực. */
   public void requireBidder(String userId, String role, LocalDateTime time) {
-    if ("ADMIN".equals(role) || sellerId.equals(userId)) {
+    requireBidder(userId, !"ADMIN".equals(role), time);
+  }
+
+  /** Kiểm tra quyền tham gia cùng các ràng buộc riêng của phiên hiện tại. */
+  public void requireBidder(String userId, boolean canParticipate, LocalDateTime time) {
+    if (!canParticipate || sellerId.equals(userId)) {
       throw new ApiException("FORBIDDEN", "Cannot bid on this product");
     }
     if (startTime.isAfter(time)) {

@@ -496,6 +496,26 @@ class AuctionServiceTest {
   }
 
   @Test
+  void failedProductSaveRestoresItemAndSuppressesUpdateEvent() throws Exception {
+    JsonObject payload = product(600, 120);
+    JsonObject created = ok("CREATE_PRODUCT_AUCTION", seller, payload).getAsJsonObject();
+    payload.addProperty("auctionId", created.get("id").getAsString());
+    payload.addProperty("name", "Attempted edit");
+    final byte[] before = Files.readAllBytes(directory.resolve("state.json"));
+    final Path temporary = Files.createDirectory(directory.resolve("state.json.tmp"));
+    events.clear();
+
+    fail("STORAGE_ERROR", "UPDATE_PRODUCT_AUCTION", seller, payload);
+    assertTrue(events.isEmpty());
+    assertArrayEquals(before, Files.readAllBytes(directory.resolve("state.json")));
+    assertEquals(created, ok("GET_AUCTION", "", payload));
+
+    Files.delete(temporary);
+    assertEquals("Attempted edit",
+        ok("UPDATE_PRODUCT_AUCTION", seller, payload).getAsJsonObject().get("name").getAsString());
+  }
+
+  @Test
   void storageFailureRollsBackMoneyAndCommandResult() throws Exception {
     Path temporary = directory.resolve("state.json.tmp");
     Files.createDirectory(temporary);
