@@ -75,7 +75,13 @@ final class AuctionContext {
   }
 
   List<JsonObject> values(String name) {
-    return collection(name).entrySet().stream().map(e -> e.getValue().getAsJsonObject()).toList();
+    JsonObject records = collection(name);
+    List<JsonObject> result = new ArrayList<>(records.size());
+    for (var value : records.asMap().values()) {
+      result.add(value.getAsJsonObject());
+    }
+    // Danh sách chỉ đọc, còn từng đối tượng vẫn là dữ liệu gốc trong state.
+    return List.copyOf(result);
   }
 
   LocalDateTime now() {
