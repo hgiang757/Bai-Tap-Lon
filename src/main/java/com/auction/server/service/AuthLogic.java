@@ -151,12 +151,12 @@ final class AuthLogic {
     return obj("token", token, "expiresAt", expiresAt, "user", publicUser(user));
   }
 
-  JsonObject register(JsonObject p) {
-    String username = required(p, "username", 30);
-    String email = required(p, "email", 254);
-    String password = extractPassword(p);
-    String r = required(p, "role", 10);
-    if (!Set.of("BIDDER", "SELLER").contains(r)) {
+  JsonObject register(JsonObject payload) {
+    String username = required(payload, "username", 30);
+    String email = required(payload, "email", 254);
+    String password = extractPassword(payload);
+    String role = required(payload, "role", 10);
+    if (!Set.of("BIDDER", "SELLER").contains(role)) {
       throw error("FORBIDDEN", "Public registration cannot create admin");
     }
     if (!username.matches("[\\p{L}\\p{N}_][\\p{L}\\p{N}_ .-]{1,28}[\\p{L}\\p{N}_]")
@@ -164,59 +164,82 @@ final class AuthLogic {
       throw error("VALIDATION_ERROR", "Invalid username or email");
     }
     validatePassword(password);
-    if (context.values("users").stream()
-        .anyMatch(
-            u ->
-                text(u, "username").equalsIgnoreCase(username)
-                    || text(u, "email").equalsIgnoreCase(email))) {
+    if (usernameOrEmailExists(username, email)) {
       throw error("CONFLICT", "Username or email already exists");
     }
-    return publicUser(createUser(username, password, required(p, "fullName", 120), email, r, 0));
+    String fullName = required(payload, "fullName", 120);
+    return publicUser(createUser(username, password, fullName, email, role, 0));
   }
 
-  JsonObject manageUser(JsonObject actor, JsonObject p, String action) {
+  private boolean usernameOrEmailExists(String username, String email) {
+    // Duyệt cả tài khoản đã xóa để tránh cấp lại tên đăng nhập hoặc email.
+    for (JsonObject user : context.values("users")) {
+      if (text(user, "username").equalsIgnoreCase(username)
+          || text(user, "email").equalsIgnoreCase(email)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  JsonObject manageUser(JsonObject actor, JsonObject payload, String action) {
     requireRole(actor, "ADMIN");
-    String target = required(p, "userId", 100);
-    JsonObject u = context.collection("users").getAsJsonObject(target);
-    if (u == null || u.get("deleted").getAsBoolean()) {
+    String userId = required(payload, "userId", 100);
+    JsonObject user = context.collection("users").getAsJsonObject(userId);
+    if (user == null || user.get("deleted").getAsBoolean()) {
       throw error("NOT_FOUND", "User not found");
     }
-    if (target.equals(text(actor, "id"))) {
+    if (userId.equals(text(actor, "id"))) {
       throw error("FORBIDDEN", "Cannot modify your own admin account");
     }
-    if ((action.equals("DELETE_USER") || action.equals("CHANGE_USER_ROLE"))
-        && (wallets.heldBalance(target) > 0
-            || context.values("auctions").stream()
-                .anyMatch(
-                    a ->
-                        text(a, "sellerId").equals(target)
-                            && Set.of("OPEN", "RUNNING").contains(text(a, "status"))))) {
-      throw error("CONFLICT", "Account has active auction obligations");
-    }
+
     switch (action) {
-      case "LOCK_USER" -> u.addProperty("locked", true);
-      case "UNLOCK_USER" -> u.addProperty("locked", false);
+      case "LOCK_USER" -> user.addProperty("locked", true);
+      case "UNLOCK_USER" -> user.addProperty("locked", false);
       case "DELETE_USER" -> {
-        if (number(u, "balance") > 0) {
+        requireNoActiveAuctionObligations(userId);
+        if (number(user, "balance") > 0) {
           throw error("WALLET_BALANCE_NOT_ZERO", "Withdraw the remaining balance before deletion");
         }
-        u.addProperty("deleted", true);
+        user.addProperty("deleted", true);
       }
       case "CHANGE_USER_ROLE" -> {
-        String r = required(p, "role", 10);
-        if (!Set.of("ADMIN", "BIDDER", "SELLER").contains(r)) {
+        requireNoActiveAuctionObligations(userId);
+        String role = required(payload, "role", 10);
+        if (!Set.of("ADMIN", "BIDDER", "SELLER").contains(role)) {
           throw error("VALIDATION_ERROR", "Unknown role");
         }
-        u.addProperty("role", r);
+        user.addProperty("role", role);
       }
       default -> throw error("UNKNOWN_ACTION", action);
     }
+
+    // Khóa, xóa hoặc đổi vai trò đều tắt đặt giá tự động. Mở khóa giữ nguyên các quy tắc.
     if (!action.equals("UNLOCK_USER")) {
-      context.values("rules").stream()
-          .filter(r -> text(r, "userId").equals(target))
-          .forEach(r -> r.addProperty("active", false));
+      deactivateAutoBidRules(userId);
     }
-    context.event("USER_CHANGED", null, target);
-    return publicUser(u);
+    context.event("USER_CHANGED", null, userId);
+    return publicUser(user);
+  }
+
+  private void requireNoActiveAuctionObligations(String userId) {
+    // Bên mua có tiền đang giữ hoặc bên bán có phiên sắp mở, đang chạy.
+    if (wallets.heldBalance(userId) > 0) {
+      throw error("CONFLICT", "Account has active auction obligations");
+    }
+    for (JsonObject auction : context.values("auctions")) {
+      if (text(auction, "sellerId").equals(userId)
+          && Set.of("OPEN", "RUNNING").contains(text(auction, "status"))) {
+        throw error("CONFLICT", "Account has active auction obligations");
+      }
+    }
+  }
+
+  private void deactivateAutoBidRules(String userId) {
+    for (JsonObject rule : context.values("rules")) {
+      if (text(rule, "userId").equals(userId)) {
+        rule.addProperty("active", false);
+      }
+    }
   }
 }
