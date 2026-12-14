@@ -76,28 +76,17 @@ final class AuthLogic {
           case "BIDDER" -> new Bidder(context.id(), username, hash);
           default -> throw error("VALIDATION_ERROR", "Unknown role");
         };
-    JsonObject u =
-        obj(
-            "id",
-            account.getId(),
-            "username",
-            account.getName(),
-            "fullName",
-            fullName,
-            "email",
-            email,
-            "role",
-            account.getRoleName(),
-            "passwordHash",
-            account.getPasswordHash(),
-            "balance",
-            balance,
-            "locked",
-            false,
-            "deleted",
-            false,
-            "createdAt",
-            context.now());
+    JsonObject u = obj(
+        "id", account.getId(),
+        "username", account.getName(),
+        "fullName", fullName,
+        "email", email,
+        "role", account.getRoleName(),
+        "passwordHash", account.getPasswordHash(),
+        "balance", balance,
+        "locked", false,
+        "deleted", false,
+        "createdAt", context.now());
     context.collection("users").add(text(u, "id"), u);
     return u;
   }
