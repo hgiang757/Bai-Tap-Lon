@@ -22,6 +22,8 @@ import java.util.Set;
 
 /** Quản lý thông tin xác thực, phiên đăng nhập, đăng ký và quản trị tài khoản trong giao dịch. */
 final class AuthLogic {
+  private static final int MAX_SESSIONS = 10_000;
+
   private final AuctionContext context;
   private final WalletLogic wallets;
   private final Map<String, Session> sessions = new HashMap<>();
@@ -91,41 +93,68 @@ final class AuthLogic {
     return u;
   }
 
-  JsonObject login(JsonObject p) {
-    String name = required(p, "username", 254);
-    String password = isString(p.get("password")) ? p.get("password").getAsString() : "";
-    JsonObject u =
-        context.values("users").stream()
-            .filter(
-                x ->
-                    text(x, "username").equalsIgnoreCase(name)
-                        || text(x, "email").equalsIgnoreCase(name))
-            .findFirst()
-            .orElse(null);
-    if (u == null
-        || u.get("locked").getAsBoolean()
-        || u.get("deleted").getAsBoolean()
-        || password.isEmpty()
-        || password.length() > 128
-        || !Passwords.verify(password, text(u, "passwordHash"))) {
+  JsonObject login(JsonObject payload) {
+    // Trường username chấp nhận cả tên tài khoản và email.
+    String loginName = required(payload, "username", 254);
+    String password = extractPassword(payload);
+    JsonObject user = findUserByUsernameOrEmail(loginName);
+
+    // Trả cùng một lỗi để tránh tiết lộ tài khoản nào tồn tại hoặc đang bị khóa.
+    if (!canLogin(user, password)) {
       throw new AuthenticationException("Invalid credentials or account locked");
     }
-    if (sessions.size() >= 10_000) {
-      sessions.entrySet().removeIf(e -> !context.clock.instant().isBefore(e.getValue().expires()));
+
+    ensureSessionCapacity();
+    return createSessionFor(user);
+  }
+
+  private static String extractPassword(JsonObject payload) {
+    var value = payload.get("password");
+    return isString(value) ? value.getAsString() : "";
+  }
+
+  private JsonObject findUserByUsernameOrEmail(String loginName) {
+    for (JsonObject user : context.values("users")) {
+      if (text(user, "username").equalsIgnoreCase(loginName)
+          || text(user, "email").equalsIgnoreCase(loginName)) {
+        return user;
+      }
     }
-    if (sessions.size() >= 10_000) {
+    return null;
+  }
+
+  private static boolean canLogin(JsonObject user, String password) {
+    if (user == null || user.get("locked").getAsBoolean() || user.get("deleted").getAsBoolean()) {
+      return false;
+    }
+    if (password.isEmpty() || password.length() > 128) {
+      return false;
+    }
+    return Passwords.verify(password, text(user, "passwordHash"));
+  }
+
+  private void ensureSessionCapacity() {
+    // Chỉ quét các phiên hết hạn khi cần chỗ cho một phiên mới.
+    if (sessions.size() < MAX_SESSIONS) {
+      return;
+    }
+    sessions.values().removeIf(session -> !context.clock.instant().isBefore(session.expires()));
+    if (sessions.size() >= MAX_SESSIONS) {
       throw error("SERVER_BUSY", "Too many sessions");
     }
+  }
+
+  private JsonObject createSessionFor(JsonObject user) {
     String token = context.id() + context.id();
-    Instant expiry = context.clock.instant().plus(Duration.ofHours(12));
-    sessions.put(token, new Session(text(u, "id"), expiry));
-    return obj("token", token, "expiresAt", expiry, "user", publicUser(u));
+    Instant expiresAt = context.clock.instant().plus(Duration.ofHours(12));
+    sessions.put(token, new Session(text(user, "id"), expiresAt));
+    return obj("token", token, "expiresAt", expiresAt, "user", publicUser(user));
   }
 
   JsonObject register(JsonObject p) {
     String username = required(p, "username", 30);
     String email = required(p, "email", 254);
-    String password = isString(p.get("password")) ? p.get("password").getAsString() : "";
+    String password = extractPassword(p);
     String r = required(p, "role", 10);
     if (!Set.of("BIDDER", "SELLER").contains(r)) {
       throw error("FORBIDDEN", "Public registration cannot create admin");
