@@ -15,9 +15,11 @@ import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
+import javafx.scene.control.TextArea;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
@@ -270,10 +272,39 @@ public final class ViewNavigator {
     alert.show();
   }
 
+  /** Displays a scrollable read-only detail dialog attached to the current view. */
+  public static void showDetail(String header, String message) {
+    Alert alert = new Alert(Alert.AlertType.INFORMATION);
+    alert.setTitle("Chi tiết");
+    alert.setHeaderText(header);
+    alert.setContentText(message);
+    TextArea content = new TextArea(message);
+    content.setEditable(false);
+    content.setWrapText(true);
+    content.setPrefWidth(480);
+    content.setPrefHeight(280);
+    alert.getDialogPane().setContent(content);
+    prepareDialog(alert);
+    alert.show();
+  }
+
+  /** Localizes standard OK and Cancel buttons to Vietnamese labels. */
+  public static void localizeConfirmButtons(Dialog<?> dialog) {
+    if (dialog.getDialogPane().lookupButton(ButtonType.OK) instanceof Button okButton) {
+      okButton.setText("Xác nhận");
+    }
+    if (dialog.getDialogPane().lookupButton(ButtonType.CANCEL) instanceof Button cancelButton) {
+      cancelButton.setText("Hủy");
+    }
+  }
+
   /** Displays a confirmation dialog and returns true only when the user chooses OK. */
   public static boolean confirm(String message) {
     Alert alert =
         new Alert(Alert.AlertType.CONFIRMATION, message, ButtonType.OK, ButtonType.CANCEL);
+    alert.setTitle("Xác nhận");
+    alert.setHeaderText("Xác nhận");
+    localizeConfirmButtons(alert);
     prepareDialog(alert);
     return alert.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
   }

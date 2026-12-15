@@ -215,6 +215,13 @@ public class AdminController implements DisposableView {
     column(userRoleColumn, u -> u.getUser().getRole().getDisplayName());
     column(userState, u -> u.isLocked() ? "Bị khóa" : "Hoạt động");
     column(userCreated, u -> u.getCreatedAt().format(FormatUtil.DATE_TIME_FORMAT));
+    userName.setPrefWidth(120);
+    userEmail.setPrefWidth(165);
+    userRoleColumn.setPrefWidth(115);
+    userState.setPrefWidth(95);
+    userCreated.setPrefWidth(135);
+    userAction.setPrefWidth(310);
+    userAction.setMinWidth(280);
     TableColumn<AdminUser, String> action = userAction;
     action.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getUser().getId()));
     action.setCellFactory(
@@ -250,7 +257,9 @@ public class AdminController implements DisposableView {
                     e -> {
                       ChoiceDialog<UserRole> dialog =
                           new ChoiceDialog<>(u.getUser().getRole(), UserRole.values());
+                      dialog.setTitle("Xác nhận");
                       dialog.setHeaderText("Chọn vai trò");
+                      ViewNavigator.localizeConfirmButtons(dialog);
                       ViewNavigator.prepareDialog(dialog);
                       dialog
                           .showAndWait()
@@ -275,6 +284,10 @@ public class AdminController implements DisposableView {
     column(auctionName, Auction::getItemName);
     column(auctionPrice, a -> FormatUtil.formatCurrency(a.getCurrentPrice()));
     column(auctionState, a -> a.getStatus().getDescription());
+    auctionName.setPrefWidth(280);
+    auctionPrice.setPrefWidth(170);
+    auctionState.setPrefWidth(140);
+    auctionAction.setPrefWidth(250);
     configureAuctionActions();
   }
 
@@ -346,7 +359,7 @@ public class AdminController implements DisposableView {
                 delete.setTooltip(new Tooltip("Chỉ xóa phiên đã hủy."));
                 detail.setOnAction(
                     e ->
-                        ViewNavigator.showInfo(
+                        ViewNavigator.showDetail(
                             a.getItemName(),
                             "Tên: "
                                 + a.getItemName()
@@ -369,7 +382,9 @@ public class AdminController implements DisposableView {
                 cancel.setOnAction(
                     e -> {
                       TextInputDialog dialog = new TextInputDialog();
+                      dialog.setTitle("Xác nhận");
                       dialog.setHeaderText("Nhập lý do hủy phiên");
+                      ViewNavigator.localizeConfirmButtons(dialog);
                       ViewNavigator.prepareDialog(dialog);
                       dialog
                           .showAndWait()

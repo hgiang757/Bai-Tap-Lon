@@ -181,6 +181,7 @@ public class SellerProductsController implements DisposableView {
     column(state, a -> a.getStatus().getDescription());
     column(startColumn, a -> a.getStartTime().format(FormatUtil.DATE_TIME_FORMAT));
     column(endColumn, a -> a.getEndTime().format(FormatUtil.DATE_TIME_FORMAT));
+    configureColumnWidths();
     actions.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getId()));
     actions.setCellFactory(
         c ->
@@ -221,6 +222,19 @@ public class SellerProductsController implements DisposableView {
     status.valueProperty().addListener((o, a, b) -> filter());
     category.valueProperty().addListener((o, a, b) -> filter());
     load();
+  }
+
+  private void configureColumnWidths() {
+    image.setPrefWidth(54);
+    nameColumn.setPrefWidth(125);
+    categoryColumn.setPrefWidth(80);
+    startingPrice.setPrefWidth(94);
+    currentPrice.setPrefWidth(94);
+    state.setPrefWidth(84);
+    startColumn.setPrefWidth(104);
+    endColumn.setPrefWidth(104);
+    actions.setPrefWidth(212);
+    actions.setMinWidth(205);
   }
 
   private void column(TableColumn<Auction, String> column, Function<Auction, String> value) {
@@ -323,7 +337,7 @@ public class SellerProductsController implements DisposableView {
         () -> service.getBidHistory(auction.getId()),
         history -> {
           String bids = formatBidHistory(history);
-          ViewNavigator.showInfo(
+          ViewNavigator.showDetail(
               auction.getItemName(),
               auction.getItem().getDescription() + "\n\nLịch sử đặt giá:\n" + bids);
         });
