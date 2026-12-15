@@ -98,9 +98,9 @@ java "-Dauction.host=127.0.0.1" "-Dauction.port=8888" -cp target/digital-auction
 
 ### Trạng thái trên server
 
-Khi khởi động, `StateJsonMapper` khôi phục tài khoản và phiên đấu giá từ `state.json` vào `AuctionState`. Mỗi tài khoản giữ một `Wallet`. Mỗi `AuctionListing` giữ sản phẩm do `ItemFactory` tạo, trạng thái giá của `Auction` và lịch sử `BidTransaction`. Khi người bán sửa sản phẩm cùng danh mục, server cập nhật trực tiếp `Item` đang gắn với phiên. Khi đổi danh mục, factory tạo đối tượng thuộc lớp phù hợp và giữ mã sản phẩm.
+Khi khởi động, `StateJsonMapper` khôi phục tài khoản và phiên đấu giá từ `state.json` vào `AuctionContext`. Mỗi tài khoản giữ một `Wallet`. Mỗi `Auction` giữ sản phẩm do `ItemFactory` tạo, giá hiện tại, thời gian, trạng thái và lịch sử `BidTransaction`. Khi người bán sửa sản phẩm cùng danh mục, server cập nhật trực tiếp `Item` đang gắn với phiên. Khi đổi danh mục, factory tạo đối tượng thuộc lớp phù hợp và giữ mã sản phẩm.
 
-`AuctionService` xử lý yêu cầu dưới khóa giao dịch chung. Khi đặt giá, `BiddingLogic` kiểm tra quyền của tài khoản, luật của phiên và số dư khả dụng. Server cập nhật phiên, ghi lượt đặt giá rồi lưu bản chụp JSON trước khi phát sự kiện cho client. Nếu lưu thất bại, server khôi phục trạng thái trước giao dịch. Quy tắc đặt giá tự động, lịch sử giao dịch ví và kết quả lệnh đã xử lý vẫn dùng JSON trong RAM.
+`AuctionService` xử lý yêu cầu dưới khóa giao dịch chung. Khi đặt giá, `BiddingLogic` kiểm tra quyền của tài khoản, luật của phiên và số dư khả dụng. `Auction.acceptBid()` cập nhật giá, người dẫn đầu và lịch sử trên chính phiên đang có trong RAM. `AuctionRepository` lưu bản chụp JSON trước khi server phát sự kiện cho client. Nếu ghi đĩa thất bại, mapper dựng lại các đối tượng từ bản chụp trước giao dịch. Server thay dữ liệu trong cùng `AuctionContext` và bỏ các sự kiện chưa phát. Quy tắc đặt giá tự động, lịch sử giao dịch ví và kết quả lệnh đã xử lý vẫn dùng JSON trong RAM.
 
 ## Video demo
 

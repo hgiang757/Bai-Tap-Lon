@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.auction.server.exception.ApiException;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -15,8 +16,17 @@ import org.junit.jupiter.params.provider.ValueSource;
 class AuctionTest {
   private final LocalDateTime start = LocalDateTime.of(2026, 11, 12, 10, 0);
 
+  private final Bidder participant = new Bidder("buyer", "buyer", "hash");
+
   private Auction auction(String status) {
-    return new Auction("auction", "seller", 1_000_000, 100_000, status, start, start.plusHours(1));
+    Item item = new Electronics("i", "Laptop", "Dell", new Seller("seller", "mai", "hash"));
+    item.updateDetails("Laptop", "Dell", 1_000_000);
+    return new Auction("auction", "seller", item, 100_000, AuctionStatus.valueOf(status),
+        start, start.plusHours(1));
+  }
+
+  private BidTransaction bid(String name, long amount) {
+    return new BidTransaction(name, "auction", name, amount, start, false);
   }
 
   private void rejects(String code, Runnable work) {
@@ -35,61 +45,69 @@ class AuctionTest {
   @Test
   void participantRoleAndOwnershipAreEnforcedOnServer() {
     Auction auction = auction("RUNNING");
-    rejects("FORBIDDEN", () -> auction.requireBidder("admin", "ADMIN", start));
-    rejects("FORBIDDEN", () -> auction.requireBidder("seller", "SELLER", start));
-    assertDoesNotThrow(() -> auction.requireBidder("buyer", "BIDDER", start));
-    assertDoesNotThrow(() -> auction.requireBidder("another-seller", "SELLER", start));
+    User admin = new Admin("admin", "admin", "hash");
+    User seller = auction.item().getSeller();
+    final User other = new Seller("other", "other", "hash");
+    rejects("FORBIDDEN", () -> auction.requireBidder(admin, start));
+    rejects("FORBIDDEN", () -> auction.requireBidder(seller, start));
+    assertDoesNotThrow(() -> auction.requireBidder(participant, start));
+    assertDoesNotThrow(() -> auction.requireBidder(other, start));
   }
 
   @Test
   void startIsInclusiveAndEndIsExclusive() {
     Auction auction = auction("RUNNING");
     rejects(
-        "AUCTION_NOT_STARTED", () -> auction.requireBidder("buyer", "BIDDER", start.minusNanos(1)));
-    assertDoesNotThrow(() -> auction.requireBidder("buyer", "BIDDER", start));
+        "AUCTION_NOT_STARTED", () -> auction.requireBidder(participant, start.minusNanos(1)));
+    assertDoesNotThrow(() -> auction.requireBidder(participant, start));
     assertDoesNotThrow(
-        () -> auction.requireBidder("buyer", "BIDDER", start.plusHours(1).minusNanos(1)));
-    rejects("AUCTION_CLOSED", () -> auction.requireBidder("buyer", "BIDDER", start.plusHours(1)));
+        () -> auction.requireBidder(participant, start.plusHours(1).minusNanos(1)));
+    rejects("AUCTION_CLOSED", () -> auction.requireBidder(participant, start.plusHours(1)));
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"OPEN", "FINISHED", "PAID", "CANCELED"})
   void onlyRunningStatusAcceptsBids(String status) {
-    rejects("AUCTION_CLOSED", () -> auction(status).requireBidder("buyer", "BIDDER", start));
+    rejects("AUCTION_CLOSED", () -> auction(status).requireBidder(participant, start));
   }
 
   @Test
-  void acceptedBidChangesOneLeaderWithoutMutatingThePreviousSnapshot() {
-    Auction previous = auction("RUNNING");
-    Auction first = previous.withBid("buyer", 1_100_001);
-    final Auction second = first.withBid("rival", 1_200_001);
-    assertEquals(1_000_000, previous.currentPrice());
-    assertEquals("", previous.highestBidderId());
-    assertEquals(0, previous.totalBids());
-    assertTrue(first.isLeading("buyer"));
-    assertFalse(second.isLeading("buyer"));
-    assertTrue(second.isLeading("rival"));
-    assertFalse(previous.isLeading(""));
-    assertEquals(2, second.totalBids());
-    assertEquals(1_200_001, second.heldBy("rival"));
-    assertEquals(0, second.heldBy("buyer"));
-    rejects("BID_TOO_LOW", () -> first.withBid("rival", 1_200_000));
+  void acceptedBidsUpdateTheSameAuctionAndRejectedBidsLeaveItIntact() {
+    final Auction auction = auction("RUNNING");
+    Bidder buyer = new Bidder("buyer", "buyer", "hash");
+    final Bidder rival = new Bidder("rival", "rival", "hash");
+    assertFalse(auction.isLeading(""));
+    auction.acceptBid(buyer, bid("buyer", 1_100_001));
+    assertTrue(auction.isLeading("buyer"));
+    rejects("BID_TOO_LOW", () -> auction.acceptBid(rival, bid("rival", 1_200_000)));
+    assertEquals(1, auction.totalBids());
+    assertEquals(1_100_001, auction.currentPrice());
+    auction.acceptBid(rival, bid("rival", 1_200_001));
+    assertFalse(auction.isLeading("buyer"));
+    assertTrue(auction.isLeading("rival"));
+    assertEquals(2, auction.totalBids());
+    assertEquals(1_200_001, auction.heldBy("rival"));
+    assertEquals(0, auction.heldBy("buyer"));
+    assertThrows(UnsupportedOperationException.class, () -> auction.bids().clear());
+  }
+
+  @Test
+  void rejectsMismatchedBidsBeforeChangingPrice() {
+    Auction auction = auction("RUNNING");
+    Bidder buyer = new Bidder("buyer", "buyer", "hash");
+    var wrong = new BidTransaction("b", "elsewhere", "buyer", 1_100_000, start, false);
+    assertThrows(ApiException.class, () -> auction.acceptBid(buyer, wrong));
+    assertThrows(ApiException.class, () -> auction.acceptBid(buyer, bid("other", 1_100_000)));
+    assertEquals(1_000_000, auction.currentPrice());
+    assertTrue(auction.bids().isEmpty());
   }
 
   @Test
   void settledAuctionsKeepTheirWinnerButReleaseTheHold() {
-    Auction paid =
-        new Auction(
-            "a",
-            "seller",
-            9_000_000_000_001L,
-            1,
-            AuctionStatus.PAID,
-            start,
-            start.plusHours(1),
-            "winner",
-            3,
-            true);
+    Auction paid = new Auction("auction", "seller", auction("RUNNING").item(),
+        1, AuctionStatus.RUNNING, start, start.plusHours(1));
+    paid.acceptBid(new Bidder("winner", "winner", "hash"), bid("winner", 9_000_000_000_001L));
+    paid.markPaid(start.plusHours(1));
     assertTrue(paid.isLeading("winner"));
     assertEquals(0, paid.heldBy("winner"));
     assertEquals(9_000_000_000_002L, paid.minimumNextBid());
@@ -127,6 +145,9 @@ class AuctionTest {
 
   @Test
   void evenAnOpenAuctionCannotBeEditedOnceItHasBidHistory() {
-    rejects("CONFLICT", () -> auction("OPEN").withBid("buyer", 1_100_000).requireEditable());
+    Auction restored = Auction.restore("auction", "seller", auction("OPEN").item(), 100_000,
+        AuctionStatus.OPEN, start, start.plusHours(1), "buyer", List.of(bid("buyer", 1_100_000)),
+        false, null, null);
+    rejects("CONFLICT", restored::requireEditable);
   }
 }

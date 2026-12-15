@@ -5,7 +5,6 @@ import static com.auction.server.service.AuctionContext.required;
 import static com.auction.shared.JsonProtocol.text;
 
 import com.auction.server.model.Auction;
-import com.auction.server.model.AuctionStatus;
 import com.auction.server.model.User;
 import com.auction.server.model.User.Permission;
 import com.google.gson.JsonObject;
@@ -23,27 +22,25 @@ final class SettlementLogic {
 
   // Dùng giờ máy chủ để mở và kết thúc phiên, sau đó quyết toán một lần.
   void refreshAuctions(LocalDateTime now) {
-    for (AuctionListing data : context.state.auctions.values()) {
-      if (data.deleted()) {
+    for (Auction auction : context.auctions()) {
+      if (auction.deleted()) {
         continue;
       }
-      Auction auction = data.terms;
       // Nếu cả giờ mở và giờ kết thúc đều đã qua, quyết toán ngay.
       if (auction.hasExpired(now)) {
-        settle(data);
+        settle(auction);
       } else if (auction.shouldStart(now)) {
-        data.transition(AuctionStatus.RUNNING, false, auction.endTime());
-        context.event("AUCTION_STARTED", data, "");
+        auction.start(now);
+        context.event("AUCTION_STARTED", auction, "");
       }
     }
   }
 
   boolean hasDueTransition(LocalDateTime now) {
-    for (AuctionListing data : context.state.auctions.values()) {
-      if (data.deleted()) {
+    for (Auction auction : context.auctions()) {
+      if (auction.deleted()) {
         continue;
       }
-      Auction auction = data.terms;
       if (auction.hasExpired(now) || auction.shouldStart(now)) {
         return true;
       }
@@ -51,8 +48,8 @@ final class SettlementLogic {
     return false;
   }
 
-  private void stopRules(AuctionListing auction) {
-    String auctionId = auction.terms.id();
+  private void stopRules(Auction auction) {
+    String auctionId = auction.id();
     for (JsonObject rule : context.values("rules")) {
       if (auctionId.equals(text(rule, "auctionId"))) {
         rule.addProperty("active", false);
@@ -60,37 +57,36 @@ final class SettlementLogic {
     }
   }
 
-  private void settle(AuctionListing a) {
-    stopRules(a);
-    Auction auction = a.terms;
+  private void settle(Auction auction) {
+    stopRules(auction);
     String winner = auction.highestBidderId();
     if (!winner.isEmpty() && !auction.settled()) {
-      User buyer = context.state.users.get(winner);
-      User seller = context.state.users.get(auction.sellerId());
+      User buyer = context.findUser(winner);
+      User seller = context.findUser(auction.sellerId());
       long amount = auction.currentPrice();
       buyer.wallet().withdraw(amount);
       seller.wallet().deposit(amount);
-      a.markPaid(context.now(), auction.endTime());
+      auction.markPaid(context.now());
       wallets.log(buyer, "PAYMENT", amount, auction.id());
       wallets.log(seller, "SALE", amount, auction.id());
     } else {
-      a.markFinished(auction.endTime());
+      auction.markFinished();
     }
-    context.event("AUCTION_FINISHED", a, "");
+    context.event("AUCTION_FINISHED", auction, "");
   }
 
   JsonObject cancel(User user, JsonObject p) {
     requireRole(user, Permission.MANAGE);
-    AuctionListing a = context.auction(p);
+    Auction a = context.auction(p);
     String reason = required(p, "reason", 1000);
     a.cancel(reason);
     stopRules(a);
-    if (!a.terms.highestBidderId().isEmpty()) {
+    if (!a.highestBidderId().isEmpty()) {
       wallets.log(
-          context.state.users.get(a.terms.highestBidderId()),
+          context.findUser(a.highestBidderId()),
           "BID_RELEASE",
-          a.terms.currentPrice(),
-          a.terms.id());
+          a.currentPrice(),
+          a.id());
     }
     context.event("AUCTION_CANCELED", a, "");
     return context.snapshot(a);

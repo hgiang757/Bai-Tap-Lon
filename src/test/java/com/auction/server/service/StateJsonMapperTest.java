@@ -3,17 +3,26 @@ package com.auction.server.service;
 import static com.auction.shared.JsonProtocol.obj;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.auction.server.model.Auction;
 import com.auction.server.model.BidTransaction;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class StateJsonMapperTest {
+  private AuctionContext restoredContext(JsonObject saved) {
+    AuctionContext context = new AuctionContext(Clock.systemUTC());
+    StateJsonMapper.restore(context, saved);
+    return context;
+  }
+
   private JsonObject savedState() {
     final JsonObject listing = JsonParser.parseString(
         """
@@ -26,7 +35,7 @@ class StateJsonMapperTest {
          "bids":[{"id":"old-bid","auctionId":"a1","bidderUsername":"an","amount":1200000,
                   "timestamp":"2026-11-12T10:10","auto":false,"extra":{"source":"desktop"}}]}
         """).getAsJsonObject();
-    AuctionState state = new AuctionState();
+    AuctionContext state = new AuctionContext(Clock.systemUTC());
     state.addAccount("SELLER", "s1", "mai", "hash", "mai@example.test", 0, obj());
     state.addAccount("BIDDER", "b1", "an", "hash", "an@example.test", 2_000_000, obj());
     state.addAccount("BIDDER", "b2", "chi", "hash", "chi@example.test", 2_000_000, obj());
@@ -39,12 +48,12 @@ class StateJsonMapperTest {
   void readsLegacyAuctionWithoutMutatingHistoryImagesOrExtensionFields() {
     JsonObject saved = savedState();
     final JsonObject before = saved.deepCopy();
-    AuctionState state = StateJsonMapper.restore(saved);
-    Auction auction = state.auctions.get("a1").terms;
+    AuctionContext state = restoredContext(saved);
+    Auction auction = state.auction(obj("auctionId", "a1"));
     assertEquals("a1", auction.id());
     assertEquals("s1", auction.sellerId());
     assertEquals(1_300_000, auction.minimumNextBid());
-    assertDoesNotThrow(() -> auction.requireBidder(state.users.get("b2"), auction.startTime()));
+    assertDoesNotThrow(() -> auction.requireBidder(state.findUser("b2"), auction.startTime()));
     assertEquals(before, saved);
     assertEquals(before, StateJsonMapper.snapshot(state));
   }
@@ -52,11 +61,11 @@ class StateJsonMapperTest {
   @Test
   void acceptedBidSurvivesReloadAndPreservesExistingFields() {
     JsonObject expected = savedState();
-    AuctionState state = StateJsonMapper.restore(expected);
-    AuctionListing listing = state.auctions.get("a1");
+    AuctionContext state = restoredContext(expected);
+    Auction listing = state.auction(obj("auctionId", "a1"));
     BidTransaction bid = new BidTransaction(
         "new-bid", "a1", "chi", 1_300_001, LocalDateTime.of(2026, 11, 12, 10, 30), false);
-    listing.accept(bid, "b2");
+    listing.acceptBid(state.findUser("b2"), bid);
 
     JsonObject auction = expected.getAsJsonObject("auctions").getAsJsonObject("a1");
     auction.addProperty("highestBidderId", "b2");
@@ -66,9 +75,24 @@ class StateJsonMapperTest {
     auction.getAsJsonArray("bids").add(StateJsonMapper.bidJson(bid));
     JsonObject saved = StateJsonMapper.snapshot(state);
     assertEquals(expected, saved);
-    AuctionListing restored = StateJsonMapper.restore(saved).auctions.get("a1");
-    assertEquals(listing.terms, restored.terms);
+    Auction restored = restoredContext(saved).auction(obj("auctionId", "a1"));
+    assertEquals(saved, StateJsonMapper.snapshot(restoredContext(saved)));
     assertEquals(listing.bids(), restored.bids());
+  }
+
+  @Test
+  void failedRestoreLeavesLiveAuctionAndPendingEventsIntact() {
+    JsonObject saved = savedState();
+    AuctionContext context = restoredContext(saved);
+    JsonObject lookup = obj("auctionId", "a1");
+    Auction original = context.auction(lookup);
+    context.event("BID_PLACED", original, "");
+    final JsonObject before = StateJsonMapper.snapshot(context);
+    saved.getAsJsonObject("auctions").getAsJsonObject("a1").addProperty("category", "INVALID");
+    assertThrows(IllegalArgumentException.class, () -> StateJsonMapper.restore(context, saved));
+    assertSame(original, context.auction(lookup));
+    assertEquals(before, StateJsonMapper.snapshot(context));
+    assertEquals(1, context.events.size());
   }
 
   @ParameterizedTest

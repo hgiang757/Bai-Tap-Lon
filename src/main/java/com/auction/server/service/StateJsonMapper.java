@@ -14,69 +14,69 @@ import com.auction.server.model.User;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /** Chuyển giữa các đối tượng đang chạy và JSON schemaVersion=1, kể cả trường mở rộng. */
 final class StateJsonMapper {
   private StateJsonMapper() {}
 
-  static AuctionState restore(JsonObject saved) {
-    AuctionState state = new AuctionState(saved.deepCopy());
-    var accounts = state.auxiliary.remove("users").getAsJsonObject();
-    for (var entry : accounts.entrySet()) {
-      readAccount(state, entry.getValue().getAsJsonObject());
+  static void restore(AuctionContext context, JsonObject saved) {
+    // Dựng riêng để lỗi đọc một bản ghi không làm mất dữ liệu đang dùng.
+    JsonObject data = saved.deepCopy();
+    AuctionContext restored = new AuctionContext(context.clock, data);
+    for (var account : data.remove("users").getAsJsonObject().entrySet()) {
+      readAccount(restored, account.getValue().getAsJsonObject());
     }
-    var listings = state.auxiliary.remove("auctions").getAsJsonObject();
-    for (var entry : listings.entrySet()) {
-      JsonObject data = entry.getValue().getAsJsonObject();
-      Auction terms = readAuction(data);
-      User owner = state.users.get(terms.sellerId());
-      Item item = ItemFactory.forCategory(text(data, "category")).create(text(data, "itemId"),
-          text(data, "name"), text(data, "description"), owner instanceof Seller s ? s : null);
-      item.setImage(text(data, "imageBase64"), text(data, "imageType"));
-      item.restoreStartingPrice(number(data, "startingPrice"));
-      var listing = new AuctionListing(terms, item, data);
-      for (var bid : data.remove("bids").getAsJsonArray()) {
-        readBid(listing, bid.getAsJsonObject());
-      }
-      for (String key : List.of("id", "sellerId", "itemId", "name", "description", "category",
-          "startingPrice", "currentPrice", "minBidStep", "startTime", "endTime", "highestBidderId",
-          "totalBids", "status", "settled", "imageType", "imageBase64")) {
-        data.remove(key);
-      }
-      state.auctions.put(terms.id(), listing);
+    for (var auction : data.remove("auctions").getAsJsonObject().entrySet()) {
+      readAuction(restored, auction.getValue().getAsJsonObject());
     }
-    return state;
+    context.replaceData(restored);
   }
 
-  // Đọc riêng trạng thái và luật của phiên. Sản phẩm và lịch sử thuộc AuctionListing.
-  private static Auction readAuction(JsonObject data) {
-    return new Auction(
-        text(data, "id"),
-        text(data, "sellerId"),
-        number(data, "currentPrice"),
-        number(data, "minBidStep"),
-        AuctionStatus.valueOf(text(data, "status")),
-        LocalDateTime.parse(text(data, "startTime")),
-        LocalDateTime.parse(text(data, "endTime")),
-        text(data, "highestBidderId"),
-        number(data, "totalBids"),
-        data.get("settled").getAsBoolean());
+  private static void readAuction(AuctionContext context, JsonObject data) {
+    String sellerId = text(data, "sellerId");
+    User owner = context.findUser(sellerId);
+    Item item = ItemFactory.forCategory(text(data, "category")).create(text(data, "itemId"),
+        text(data, "name"), text(data, "description"), owner instanceof Seller s ? s : null);
+    item.setImage(text(data, "imageBase64"), text(data, "imageType"));
+    item.restoreStartingPrice(number(data, "startingPrice"));
+
+    List<BidTransaction> history = new ArrayList<>();
+    for (var bid : data.remove("bids").getAsJsonArray()) {
+      history.add(readBid(context, bid.getAsJsonObject()));
+    }
+    Auction auction = Auction.restore(text(data, "id"), sellerId, item, number(data, "minBidStep"),
+        AuctionStatus.valueOf(text(data, "status")), LocalDateTime.parse(text(data, "startTime")),
+        LocalDateTime.parse(text(data, "endTime")), text(data, "highestBidderId"), history,
+        data.get("deleted").getAsBoolean(),
+        data.has("paidAt") ? LocalDateTime.parse(text(data, "paidAt")) : null,
+        data.has("cancellationReason") ? text(data, "cancellationReason") : null);
+
+    // Chỉ giữ các trường bổ sung để không có bản sao dữ liệu nghiệp vụ trong metadata.
+    for (String key : List.of("id", "sellerId", "itemId", "name", "description", "category",
+        "startingPrice", "currentPrice", "minBidStep", "startTime", "endTime", "highestBidderId",
+        "highestBidderUsername", "totalBids", "status", "settled", "imageType", "imageBase64",
+        "deleted", "paidAt", "cancellationReason")) {
+      data.remove(key);
+    }
+    context.addAuction(auction, data);
   }
 
-  private static void readBid(AuctionListing listing, JsonObject data) {
+  private static BidTransaction readBid(AuctionContext context, JsonObject data) {
     var bid = new BidTransaction(text(data, "id"), text(data, "auctionId"),
         text(data, "bidderUsername"), number(data, "amount"),
         LocalDateTime.parse(text(data, "timestamp")), data.get("auto").getAsBoolean());
     // data thuộc bản sao của file, nên có thể tách riêng các trường mở rộng ngay tại đây.
     bidJson(bid).keySet().forEach(data::remove);
-    listing.restoreBid(bid, data);
+    context.rememberBidExtras(bid.id(), data);
+    return bid;
   }
 
-  private static void readAccount(AuctionState state, JsonObject data) {
+  private static void readAccount(AuctionContext context, JsonObject data) {
     boolean locked = data.get("locked").getAsBoolean();
     boolean deleted = data.get("deleted").getAsBoolean();
-    User account = state.addAccount(text(data, "role"), text(data, "id"), text(data, "username"),
+    User account = context.addAccount(text(data, "role"), text(data, "id"), text(data, "username"),
         text(data, "passwordHash"), text(data, "email"), number(data, "balance"), data);
     for (String key : List.of("id", "username", "passwordHash", "email", "role",
         "balance", "locked", "deleted")) {
@@ -101,11 +101,11 @@ final class StateJsonMapper {
         "auto", bid.automatic());
   }
 
-  static JsonArray historyJson(AuctionListing listing) {
+  static JsonArray historyJson(AuctionContext context, Auction auction) {
     JsonArray history = new JsonArray();
-    for (BidTransaction bid : listing.bids()) {
+    for (BidTransaction bid : auction.bids()) {
       JsonObject json = bidJson(bid);
-      JsonObject extra = listing.bidExtras(bid.id());
+      JsonObject extra = context.bidExtras(bid.id());
       if (extra != null) {
         extra.entrySet().forEach(e -> json.add(e.getKey(), e.getValue()));
       }
@@ -114,8 +114,8 @@ final class StateJsonMapper {
     return history;
   }
 
-  static JsonObject accountJson(AuctionState state, User user) {
-    JsonObject out = state.accountMetadata.get(user.getId()).deepCopy();
+  static JsonObject accountJson(AuctionContext context, User user) {
+    JsonObject out = context.metadata(user).deepCopy();
     out.addProperty("id", user.getId());
     out.addProperty("username", user.getUsername());
     out.addProperty("email", user.getEmail());
@@ -127,43 +127,52 @@ final class StateJsonMapper {
     return out;
   }
 
-  static JsonObject snapshot(AuctionState state) {
-    JsonObject out = state.auxiliary.deepCopy();
+  static JsonObject snapshot(AuctionContext context) {
+    JsonObject out = context.auxiliary().deepCopy();
     JsonObject accounts = new JsonObject();
-    state.users.forEach((id, user) -> accounts.add(id, accountJson(state, user)));
+    context.users().forEach(user -> accounts.add(user.getId(), accountJson(context, user)));
     JsonObject listings = new JsonObject();
-    state.auctions.forEach((id, listing) -> listings.add(id, listingJson(listing, true)));
+    for (Auction auction : context.auctions()) {
+      listings.add(auction.id(), listingJson(context, auction, true));
+    }
     out.add("users", accounts);
     out.add("auctions", listings);
     return out;
   }
 
-  static JsonObject listingJson(AuctionListing listing, boolean full) {
-    JsonObject out = listing.metadata.deepCopy();
-    var terms = listing.terms;
-    Item item = listing.item;
-    out.addProperty("id", terms.id());
-    out.addProperty("sellerId", terms.sellerId());
+  static JsonObject listingJson(AuctionContext context, Auction auction, boolean full) {
+    JsonObject out = context.metadata(auction).deepCopy();
+    Item item = auction.item();
+    out.addProperty("id", auction.id());
+    out.addProperty("sellerId", auction.sellerId());
     out.addProperty("itemId", item.getId());
     out.addProperty("name", item.getName());
     out.addProperty("description", item.getDescription());
     out.addProperty("category", item.getCategory());
     out.addProperty("startingPrice", item.getStartingPrice());
-    out.addProperty("currentPrice", terms.currentPrice());
-    out.addProperty("minBidStep", terms.minBidStep());
-    out.addProperty("startTime", terms.startTime().toString());
-    out.addProperty("endTime", terms.endTime().toString());
-    out.addProperty("highestBidderId", terms.highestBidderId());
-    out.addProperty("totalBids", terms.totalBids());
-    out.addProperty("status", terms.status().name());
-    out.addProperty("settled", terms.settled());
+    out.addProperty("currentPrice", auction.currentPrice());
+    out.addProperty("minBidStep", auction.minBidStep());
+    out.addProperty("startTime", auction.startTime().toString());
+    out.addProperty("endTime", auction.endTime().toString());
+    out.addProperty("highestBidderId", auction.highestBidderId());
+    out.addProperty("highestBidderUsername", auction.highestBidderUsername());
+    out.addProperty("deleted", auction.deleted());
+    if (auction.paidAt() != null) {
+      out.addProperty("paidAt", auction.paidAt().toString());
+    }
+    if (auction.cancellationReason() != null) {
+      out.addProperty("cancellationReason", auction.cancellationReason());
+    }
+    out.addProperty("totalBids", auction.totalBids());
+    out.addProperty("status", auction.status().name());
+    out.addProperty("settled", auction.settled());
     out.addProperty("imageType", item.imageType());
     if (full) {
       out.addProperty("imageBase64", item.imageBase64());
-      out.add("bids", historyJson(listing));
+      out.add("bids", historyJson(context, auction));
     } else {
       out.addProperty("hasImage", !item.imageBase64().isEmpty());
-      out.addProperty("minNextBid", terms.minimumNextBid());
+      out.addProperty("minNextBid", auction.minimumNextBid());
     }
     return out;
   }

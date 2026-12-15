@@ -20,7 +20,7 @@
 | [shared](../src/main/java/com/auction/shared) | `JsonProtocol` đóng khung, parse JSON nghiêm ngặt và đọc số nguyên chính xác. `ProductImage` giới hạn và giải mã ảnh. `AssistantChat` định nghĩa các loại câu hỏi chatbot. |
 | [server/network/Server.java](../src/main/java/com/auction/server/network/Server.java) | `getInstance()` quản lý một Server production; constructor private. `Client.readLoop()` nhận request, kiểm envelope và điều phối. Mỗi client có reader, writer và queue output 256; scheduler gọi `tick()`. `TestServers` tạo instance cô lập chỉ ở test. |
 | [server/service](../src/main/java/com/auction/server/service) | `AuctionService.execute()` là ranh giới giao dịch, dùng `AuctionContext` cho snapshot/event. `AuthLogic` quản lý session/quyền, `ProductLogic` CRUD phiên, `BiddingLogic` bid/auto-bid, `WalletLogic` hold và ví, `SettlementLogic` chuyển trạng thái/tất toán, `AntiSnipingPolicy` tính gia hạn. `AuctionStateValidator` kiểm dữ liệu khi nạp. |
-| [server/model](../src/main/java/com/auction/server/model) và [server/dao](../src/main/java/com/auction/server/dao) | `Entity → User/Item` và lớp con thể hiện OOP. `ItemFactory` tạo loại sản phẩm. Record `Auction` diễn đạt luật và trạng thái bất biến của phiên. `BidTransaction` biểu diễn lượt đặt giá đã nhận. `service/StateJsonMapper` chuyển đổi giữa đối tượng và JSON. `AuctionRepository` khóa thư mục, đọc và lưu snapshot. `client/model` là DTO giao diện riêng. |
+| [server/model](../src/main/java/com/auction/server/model) và [server/dao](../src/main/java/com/auction/server/dao) | `Entity → User/Item` và lớp con thể hiện OOP. `ItemFactory` tạo loại sản phẩm. `Auction` giữ sản phẩm, giá, thời hạn và lịch sử, đồng thời kiểm tra luật của phiên. `BidTransaction` biểu diễn lượt đặt giá đã nhận. `service/StateJsonMapper` chuyển đổi giữa đối tượng và JSON. `AuctionRepository` khóa thư mục, đọc và lưu snapshot. `client/model` là DTO giao diện riêng. |
 
 Luồng ghi đi từ FXML/controller qua `ViewTasks → ServerServices → JsonTransport → Server.Client.readLoop() → AuctionService.execute() → helper nghiệp vụ → AuctionRepository.save()`. Sau commit, server đưa event vào hàng đợi writer. Client nhận push, đọc snapshot khi cần và render bằng FX thread. Luồng AI đọc dữ kiện dưới khóa, rời khóa trước khi gọi provider.
 
@@ -39,9 +39,9 @@ Luồng ghi đi từ FXML/controller qua `ViewTasks → ServerServices → JsonT
 
 | Khái niệm | Cách đọc trong code |
 |---|---|
-| Đóng gói | `Entity` giữ định danh và tên ở trường private, truy cập qua phương thức. `Auction` phía server là record của một snapshot bất biến, `withBid()` tạo record mới. Record chỉ bất biến sâu nếu thành phần của nó bất biến. `AuctionService` giữ snapshot nội bộ và tạo bản sao sâu cho phản hồi. |
+| Đóng gói | `Entity` giữ định danh và tên ở trường private, truy cập qua phương thức. `Auction` phía server giữ các thuộc tính private. `acceptBid()` kiểm tra rồi cập nhật cùng đối tượng, còn `bids()` chỉ cho đọc danh sách các record `BidTransaction`. `AuctionService` giữ snapshot nội bộ và tạo bản sao sâu cho phản hồi. |
 | Kế thừa và composition | `Entity → User → Bidder/Seller/Admin` và `Entity → Item → Electronics/Art/Vehicle`. Các lớp con dùng `super`. `Item` có thuộc tính `Seller` để biểu diễn chủ sở hữu. `SellerProductFormView` có helper cho lịch và ảnh. Controller phòng đấu giá có `AuctionBidHistoryView` để tách render khỏi điều phối. |
-| Đa hình | `AuthLogic.createUser()` gọi `getRoleName()` trên biến kiểu `User` và nhận override của lớp thực tế. `ProductLogic.createAuction()` gọi `getCategory()` trên `Item` tạo bởi factory. Controller gọi interface `AuctionClientService`. Production dùng `ServerServices`, còn test có thể tiêm fixture. |
+| Đa hình | `Auction.requireBidder()` gọi `can(PARTICIPATE)` trên `User`. Lớp thực tế quyết định quyền tham gia. `ProductLogic.createAuction()` gọi `getCategory()` trên `Item` tạo bởi factory. Controller gọi interface `AuctionClientService`. Production dùng `ServerServices`, còn test có thể tiêm fixture. |
 | Trừu tượng | Abstract class `User/Item` giữ phần dùng chung và khai báo hành vi cần override. Interface `AuctionClientService`, `ProductService`, `WalletService` mô tả hợp đồng theo mục đích. DTO trong `client.model` phục vụ hiển thị, có setter và định dạng riêng. Luật giá và ví nằm ở server, nơi VND được tính bằng `long`. |
 | Collections và generics | `List<Bid>` giữ thứ tự lịch sử. `Map<String, CompletableFuture<JsonObject>>` ghép request đang chờ với response. `ConcurrentHashMap` và `CopyOnWriteArrayList` hỗ trợ thêm/gỡ listener trong lúc dispatch, `BlockingQueue<JsonObject>` giới hạn output và `PriorityQueue<JsonObject>` chọn ứng viên auto-bid theo ưu tiên. Generics kiểm kiểu khi biên dịch, còn thread safety dựa vào thiết kế truy cập. |
 
@@ -58,7 +58,8 @@ List<User> users = List.of(new Bidder("b", "buyer", ""),
 List<String> roles = users.stream().map(User::getRoleName).toList();
 // [BIDDER, SELLER, ADMIN]
 
-Auction auction = new Auction("a", "s", 1_000_000, 100_000, "RUNNING", start, end);
+item.updateDetails("Tranh", "Sơn dầu", 1_000_000);
+Auction auction = new Auction("a", "s", item, 100_000, AuctionStatus.RUNNING, start, end);
 auction.requireMinimumBid(1_200_000);
 long minimum = auction.minimumNextBid();   // 1.100.000
 ```
@@ -75,7 +76,7 @@ long minimum = auction.minimumNextBid();   // 1.100.000
 1. `AuctionRoomController.handlePlaceBid()` đọc số tiền, kiểm trước để phản hồi nhanh và chụp ngữ cảnh tài khoản/phòng. `ViewTasks.submit()` đưa công việc sang worker. `ServerServices.write()` lưu lệnh chờ; `JsonTransport.call()` gửi `PLACE_BID` qua TCP.
 2. `JsonProtocol.writeFrame/readFrame` dùng độ dài 4 byte và JSON UTF-8, giới hạn 8 MiB trước khi đọc payload. TCP là luồng byte nên reader đọc đủ độ dài. Frame quá lớn hoặc hỏng làm đóng socket đó; những client khác vẫn hoạt động. `requestId` xác định một lần gửi; receipt server dùng khóa `userId:commandId` cho một thao tác.
 3. `Server.Client.readLoop()` chuyển lệnh đúng envelope vào `AuctionService.execute()`. Dưới khóa chung, service refresh trạng thái, kiểm session, đối soát receipt và gọi `BiddingLogic.placeBid()`. `Auction.requireBidder()/requireMinimumBid()` kiểm quyền, thời gian và giá; `WalletLogic.availableForAuction()` kiểm tiền. Form và nút bị disable chỉ hỗ trợ giao diện.
-4. `acceptBid()` đổi leader, ghi history, cập nhật hold/release, gọi anti-sniping và xét auto-bid. `commit()` lưu cùng snapshot và receipt rồi phát event. Client có thể thấy push trước ACK. `AuctionBidHistoryView.render()` dựng chart và danh sách từ snapshot; chart giữ 30 điểm mới nhất, lịch sử có thể dài hơn.
+4. `Auction.acceptBid()` đổi người dẫn đầu và ghi lịch sử. `BiddingLogic` phối hợp với `WalletLogic` để ghi nhận tiền giữ, sau đó kiểm tra gia hạn và đặt giá tự động. `commit()` lưu cùng snapshot và receipt rồi phát event. Client có thể thấy push trước ACK. `AuctionBidHistoryView.render()` dựng chart và danh sách từ snapshot; chart giữ 30 điểm mới nhất, lịch sử có thể dài hơn.
 
 Ví dụ A và B cùng bid 1.200.000 VND khi giá cũ 1.000.000, bước 100.000, phiên còn giờ và cả hai đủ tiền. Nếu A lấy monitor trước và lưu thành công, B đọc giá mới và bị `BID_TOO_LOW` vì ngưỡng là 1.300.000. Receipt từ chối vẫn được lưu nếu giao dịch lưu thành công. Nếu A lưu lỗi, B có thể được nhận sau khi A rollback. Nếu có auto-bid, giá/leader cuối lệnh có thể đổi thêm. Người đang dẫn đầu chưa phải winner cuối, và thứ tự bấm nút không bảo đảm thứ tự vào monitor.
 

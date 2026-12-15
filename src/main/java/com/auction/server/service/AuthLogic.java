@@ -8,6 +8,7 @@ import static com.auction.shared.JsonProtocol.obj;
 import static com.auction.shared.JsonProtocol.text;
 
 import com.auction.server.exception.AuthenticationException;
+import com.auction.server.model.Auction;
 import com.auction.server.model.User;
 import com.auction.server.model.User.Permission;
 import com.google.gson.JsonObject;
@@ -52,7 +53,7 @@ final class AuthLogic {
       sessions.remove(token);
       throw error("UNAUTHENTICATED", "Session expired");
     }
-    User u = context.state.users.get(s.userId());
+    User u = context.findUser(s.userId());
     if (u == null || !u.isActive()) {
       throw error("UNAUTHENTICATED", "Account unavailable");
     }
@@ -60,7 +61,7 @@ final class AuthLogic {
   }
 
   JsonObject publicUser(User u) {
-    JsonObject result = StateJsonMapper.accountJson(context.state, u);
+    JsonObject result = StateJsonMapper.accountJson(context, u);
     result.remove("passwordHash");
     return result;
   }
@@ -68,7 +69,7 @@ final class AuthLogic {
   User createUser(
       String username, String password, String fullName, String email, String role, long balance) {
     String hash = Passwords.hash(password);
-    return context.state.addAccount(role, context.id(), username, hash, email, balance,
+    return context.addAccount(role, context.id(), username, hash, email, balance,
         obj("fullName", fullName, "createdAt", context.now()));
   }
 
@@ -93,7 +94,7 @@ final class AuthLogic {
   }
 
   private User findUserByUsernameOrEmail(String loginName) {
-    for (User user : context.state.users.values()) {
+    for (User user : context.users()) {
       if (user.getUsername().equalsIgnoreCase(loginName)
           || user.getEmail().equalsIgnoreCase(loginName)) {
         return user;
@@ -152,7 +153,7 @@ final class AuthLogic {
 
   private boolean usernameOrEmailExists(String username, String email) {
     // Duyệt cả tài khoản đã xóa để tránh cấp lại tên đăng nhập hoặc email.
-    for (User user : context.state.users.values()) {
+    for (User user : context.users()) {
       if (user.getUsername().equalsIgnoreCase(username)
           || user.getEmail().equalsIgnoreCase(email)) {
         return true;
@@ -164,7 +165,7 @@ final class AuthLogic {
   JsonObject manageUser(User actor, JsonObject payload, String action) {
     requireRole(actor, Permission.MANAGE);
     String userId = required(payload, "userId", 100);
-    User user = context.state.users.get(userId);
+    User user = context.findUser(userId);
     if (user == null || user.isDeleted()) {
       throw error("NOT_FOUND", "User not found");
     }
@@ -194,7 +195,7 @@ final class AuthLogic {
           // Quản trị viên không có quyền rút tiền từ ví người tham gia.
           requireEmptyWallet(user);
         }
-        user = context.state.changeRole(user, role);
+        user = context.changeRole(user, role);
       }
       default -> throw error("UNKNOWN_ACTION", action);
     }
@@ -218,11 +219,11 @@ final class AuthLogic {
     if (wallets.heldBalance(userId) > 0) {
       throw error("CONFLICT", "Account has active auction obligations");
     }
-    for (AuctionListing auction : context.state.auctions.values()) {
+    for (Auction auction : context.auctions()) {
       // Phiên sắp mở đã xóa vẫn có thể mang trạng thái OPEN trong file cũ.
       if (!auction.deleted()
-          && auction.terms.sellerId().equals(userId)
-          && auction.terms.status().isActive()) {
+          && auction.sellerId().equals(userId)
+          && auction.status().isActive()) {
         throw error("CONFLICT", "Account has active auction obligations");
       }
     }

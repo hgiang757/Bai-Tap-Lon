@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.auction.server.exception.ApiException;
 import com.auction.server.model.Art;
+import com.auction.server.model.Auction;
 import com.auction.server.model.AuctionStatus;
 import com.auction.server.model.Electronics;
 import com.auction.server.model.Item;
@@ -37,8 +38,8 @@ class AuctionModelIntegrationTest {
         "startTime", context.now().plusHours(1), "endTime", context.now().plusHours(2));
     JsonObject created = products.createAuction(seller, input);
     input.addProperty("auctionId", text(created, "id"));
-    AuctionListing listing = context.auction(input);
-    Item original = assertInstanceOf(Electronics.class, listing.item);
+    Auction listing = context.auction(input);
+    Item original = assertInstanceOf(Electronics.class, listing.item());
     assertSame(seller, original.getSeller());
 
     input.addProperty("name", "Laptop Dell");
@@ -47,22 +48,22 @@ class AuctionModelIntegrationTest {
     assertEquals("Laptop", original.getName());
     input.addProperty("description", "Updated");
     products.updateAuction(seller, input);
-    assertSame(original, listing.item);
+    assertSame(original, listing.item());
     assertEquals("Laptop Dell", original.getName());
 
-    JsonObject disk = StateJsonMapper.snapshot(context.state);
-    context.state = StateJsonMapper.restore(disk);
-    assertEquals(disk, StateJsonMapper.snapshot(context.state));
-    Item restored = context.auction(input).item;
+    JsonObject disk = StateJsonMapper.snapshot(context);
+    StateJsonMapper.restore(context, disk);
+    assertEquals(disk, StateJsonMapper.snapshot(context));
+    Item restored = context.auction(input).item();
     assertInstanceOf(Electronics.class, restored);
     assertNotSame(original, restored);
     assertEquals(original.getId(), restored.getId());
-    assertSame(context.state.users.get(seller.getId()), restored.getSeller());
+    assertSame(context.findUser(seller.getId()), restored.getSeller());
 
     input.addProperty("category", "ART");
-    products.updateAuction(context.state.users.get(seller.getId()), input);
-    assertInstanceOf(Art.class, context.auction(input).item);
-    assertEquals(original.getId(), context.auction(input).item.getId());
+    products.updateAuction(context.findUser(seller.getId()), input);
+    assertInstanceOf(Art.class, context.auction(input).item());
+    assertEquals(original.getId(), context.auction(input).item().getId());
   }
 
   @Test
@@ -79,7 +80,7 @@ class AuctionModelIntegrationTest {
     assertThrows(ApiException.class, () -> auth.authenticatedUser(token));
     auth.manageUser(admin, change, "UNLOCK_USER");
     auth.manageUser(admin, change, "CHANGE_USER_ROLE");
-    context.state = StateJsonMapper.restore(StateJsonMapper.snapshot(context.state));
+    StateJsonMapper.restore(context, StateJsonMapper.snapshot(context));
     User replacement = auth.authenticatedUser(token);
     assertInstanceOf(Seller.class, replacement);
     assertTrue(replacement.can(User.Permission.SELL));
@@ -113,20 +114,23 @@ class AuctionModelIntegrationTest {
     create.addProperty("imageBase64", pngBase64);
     products.updateAuction(seller, create);
     final JsonObject lookup = obj("auctionId", auctionId);
-    AuctionListing listing = context.auction(lookup);
-    assertEquals(300, listing.item.getStartingPrice());
-    assertEquals(300, listing.terms.currentPrice());
-    assertEquals("png", listing.item.imageType());
+    Auction listing = context.auction(lookup);
+    assertEquals(300, listing.item().getStartingPrice());
+    assertEquals(300, listing.currentPrice());
+    assertEquals("png", listing.item().imageType());
 
     // Mở phiên, đặt giá qua Auction.requireBidder(User, ...) và gắn thêm trường JSON mở rộng.
     settlement.refreshAuctions(start.plusMinutes(15));
-    assertEquals(AuctionStatus.RUNNING, listing.terms.status());
+    assertEquals(AuctionStatus.RUNNING, listing.status());
     assertThrows(ApiException.class,
         () -> bidding.placeBid(seller, obj("auctionId", auctionId, "amount", 400),
             start.plusMinutes(16)));
     bidding.placeBid(buyer, obj("auctionId", auctionId, "amount", 400), start.plusMinutes(16));
 
-    JsonObject saved = StateJsonMapper.snapshot(context.state);
+    assertSame(listing, context.auction(lookup));
+    assertEquals(400, listing.currentPrice());
+    assertEquals(1, listing.totalBids());
+    JsonObject saved = StateJsonMapper.snapshot(context);
     saved.addProperty("customRootNote", "keep-root");
     saved.getAsJsonObject("users").getAsJsonObject(buyer.getId())
         .addProperty("tier", "VIP");
@@ -135,15 +139,15 @@ class AuctionModelIntegrationTest {
     auctionJson.getAsJsonArray("bids").get(0).getAsJsonObject()
         .addProperty("clientSource", "desktop");
 
-    context.state = StateJsonMapper.restore(saved);
-    JsonObject roundTrip = StateJsonMapper.snapshot(context.state);
+    StateJsonMapper.restore(context, saved);
+    JsonObject roundTrip = StateJsonMapper.snapshot(context);
     assertEquals(saved, roundTrip);
 
     // Quyết toán sau khi khôi phục: trừ ví người thắng, cộng ví người bán đúng số tiền.
     settlement.refreshAuctions(start.plusHours(2));
-    AuctionListing settled = context.auction(lookup);
-    assertEquals(AuctionStatus.PAID, settled.terms.status());
-    assertEquals(600, context.state.users.get(buyer.getId()).wallet().balance());
-    assertEquals(400, context.state.users.get(seller.getId()).wallet().balance());
+    Auction settled = context.auction(lookup);
+    assertEquals(AuctionStatus.PAID, settled.status());
+    assertEquals(600, context.findUser(buyer.getId()).wallet().balance());
+    assertEquals(400, context.findUser(seller.getId()).wallet().balance());
   }
 }

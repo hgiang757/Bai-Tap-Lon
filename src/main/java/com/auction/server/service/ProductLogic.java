@@ -10,6 +10,7 @@ import static com.auction.shared.JsonProtocol.text;
 
 import com.auction.server.exception.ApiException;
 import com.auction.server.model.Auction;
+import com.auction.server.model.AuctionStatus;
 import com.auction.server.model.Item;
 import com.auction.server.model.ItemFactory;
 import com.auction.server.model.Seller;
@@ -38,21 +39,22 @@ final class ProductLogic {
     String status = text(p, "status");
     String query = text(p, "search").toLowerCase(Locale.ROOT);
     String category = text(p, "category");
-    for (AuctionListing a : context.state.auctions.values()) {
+    for (Auction a : context.auctions()) {
       if (a.deleted()
-          || (sellerId != null && !sellerId.equals(a.terms.sellerId()))) {
+          || (sellerId != null && !sellerId.equals(a.sellerId()))) {
         continue;
       }
-      if ((!status.isEmpty() && !status.equals(a.terms.status().name()))
-          || (!category.isEmpty() && !category.equals(a.item.getCategory()))) {
+      if ((!status.isEmpty() && !status.equals(a.status().name()))
+          || (!category.isEmpty() && !category.equals(a.item().getCategory()))) {
         continue;
       }
 
       // Từ khóa có thể khớp tên sản phẩm hoặc tên người bán.
-      Seller itemSeller = a.item.getSeller();
+      Seller itemSeller = a.item().getSeller();
       String sellerName =
-          itemSeller != null ? itemSeller.getUsername() : text(a.metadata, "sellerUsername");
-      String searchable = a.item.getName() + " " + sellerName;
+          itemSeller != null ? itemSeller.getUsername()
+              : text(context.metadata(a), "sellerUsername");
+      String searchable = a.item().getName() + " " + sellerName;
       if (searchable.toLowerCase(Locale.ROOT).contains(query)) {
         list.add(context.snapshot(a));
       }
@@ -68,25 +70,26 @@ final class ProductLogic {
     throw error("FORBIDDEN", "Requires SELLER");
   }
 
-  Seller owner(User user, AuctionListing a) {
+  Seller owner(User user, Auction a) {
     Seller seller = requireSeller(user);
-    if (!a.item.isOwnedBy(seller)) {
+    if (!a.item().isOwnedBy(seller)) {
       throw error("FORBIDDEN", "Not your product");
     }
     return seller;
   }
 
-  void editable(AuctionListing a) {
-    a.terms.requireEditable();
+  void editable(Auction a) {
+    a.requireEditable();
   }
 
   // Sản phẩm và phiên: kiểm tra danh mục, giá, thời gian, ảnh và quyền sở hữu.
   private record ImageInput(String encoded, String type) {}
 
   private record ProductInput(String name, String description, String category, long startingPrice,
-      long minBidStep, LocalDateTime start, LocalDateTime end, String status, ImageInput image) {
+      long minBidStep, LocalDateTime start, LocalDateTime end,
+      AuctionStatus status, ImageInput image) {
     Auction newAuction(String id, String sellerId, Item item) {
-      return new Auction(id, sellerId, item.getStartingPrice(), minBidStep, status, start, end);
+      return new Auction(id, sellerId, item, minBidStep, status, start, end);
     }
   }
 
@@ -115,7 +118,7 @@ final class ProductLogic {
     if (Duration.between(start, end).compareTo(Duration.ofDays(365)) > 0) {
       throw error("VALIDATION_ERROR", "Auction duration exceeds 365 days");
     }
-    String status = start.isAfter(now) ? "OPEN" : "RUNNING";
+    AuctionStatus status = start.isAfter(now) ? AuctionStatus.OPEN : AuctionStatus.RUNNING;
     return new ProductInput(name, description, category, startingPrice, minBidStep, start, end,
         status, image);
   }
@@ -196,21 +199,18 @@ final class ProductLogic {
     String id = context.id();
     Item item = createItem(fields, context.id(), seller);
     updateDetails(item, fields);
-    Auction terms = fields.newAuction(id, seller.getId(), item);
-    AuctionListing listing = new AuctionListing(terms, item,
-        obj("sellerUsername", item.getSeller().getUsername(),
-            "highestBidderUsername", "", "deleted", false));
-    context.state.auctions.put(id, listing);
-    context.event("AUCTION_CREATED", listing, "");
-    return context.snapshot(listing);
+    Auction auction = fields.newAuction(id, seller.getId(), item);
+    context.addAuction(auction, obj("sellerUsername", seller.getUsername()));
+    context.event("AUCTION_CREATED", auction, "");
+    return context.snapshot(auction);
   }
 
   JsonObject updateAuction(User user, JsonObject p) {
-    AuctionListing listing = context.auction(p);
-    Seller seller = owner(user, listing);
-    editable(listing);
+    Auction auction = context.auction(p);
+    Seller seller = owner(user, auction);
+    editable(auction);
     ProductInput fields = validateProduct(p);
-    Item item = listing.item;
+    Item item = auction.item();
     // Chỉ đổi instance khi đổi loại sản phẩm; ID và ảnh cũ vẫn thuộc cùng sản phẩm.
     if (!item.getCategory().equals(fields.category())) {
       Item replacement = createItem(fields, item.getId(), seller);
@@ -218,9 +218,9 @@ final class ProductLogic {
       item = replacement;
     }
     updateDetails(item, fields);
-    listing.item = item;
-    listing.terms = fields.newAuction(listing.terms.id(), seller.getId(), item);
-    context.event("AUCTION_UPDATED", listing, "");
-    return context.snapshot(listing);
+    auction.updateProduct(item, fields.minBidStep(), fields.status(),
+        fields.start(), fields.end());
+    context.event("AUCTION_UPDATED", auction, "");
+    return context.snapshot(auction);
   }
 }

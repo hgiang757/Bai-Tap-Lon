@@ -7,6 +7,7 @@ import static com.auction.server.service.AuctionContext.number;
 import static com.auction.shared.JsonProtocol.obj;
 import static com.auction.shared.JsonProtocol.text;
 
+import com.auction.server.model.Auction;
 import com.auction.server.model.User;
 import com.auction.server.model.User.Permission;
 import com.google.gson.JsonArray;
@@ -28,22 +29,20 @@ final class WalletLogic {
         "balance", total,
         "held", held,
         "available", total - held,
-        "version", number(context.state.auxiliary, "version"));
+        "version", number(context.auxiliary(), "version"));
   }
 
   long heldBalance(String userId) {
     long totalHeld = 0;
-    for (AuctionListing listing : context.state.auctions.values()) {
-      var auction = listing.terms;
+    for (Auction auction : context.auctions()) {
       // heldBy trả về giá đang giữ nếu người dùng dẫn đầu phiên chưa quyết toán.
       totalHeld += auction.heldBy(userId);
     }
     return totalHeld;
   }
 
-  long availableForAuction(User user, AuctionListing listing) {
+  long availableForAuction(User user, Auction auction) {
     String userId = user.getId();
-    var auction = listing.terms;
     long available = user.wallet().balance() - heldBalance(userId);
 
     // Khi nâng giá ở phiên mình đang dẫn, người dùng được dùng lại khoản đã giữ ở phiên này.
@@ -66,13 +65,13 @@ final class WalletLogic {
         "status", "Thành công",
         "note", "",
         "auctionId", auctionId);
-    context.state.auxiliary.getAsJsonArray("transactions").add(transaction);
+    context.auxiliary().getAsJsonArray("transactions").add(transaction);
     context.event("WALLET_CHANGED", null, userId);
   }
 
   JsonArray history(User user) {
     String userId = user.getId();
-    JsonArray transactions = context.state.auxiliary.getAsJsonArray("transactions");
+    JsonArray transactions = context.auxiliary().getAsJsonArray("transactions");
     JsonArray userHistory = new JsonArray();
 
     // Duyệt từ cuối để giao dịch mới nhất xuất hiện trước.
