@@ -321,10 +321,10 @@ public final class AuctionService implements AutoCloseable {
         yield products.listAuctions(p, user.getId());
       }
       case "GET_AUCTION" -> context.snapshot(context.auction(p));
-      case "GET_BID_HISTORY" -> context.auction(p).history();
+      case "GET_BID_HISTORY" -> StateJsonMapper.historyJson(context.auction(p));
       case "GET_ROOM_SNAPSHOT" -> {
         AuctionListing a = context.auction(p);
-        yield obj("auction", context.snapshot(a), "bids", a.history());
+        yield obj("auction", context.snapshot(a), "bids", StateJsonMapper.historyJson(a));
       }
       case "CREATE_PRODUCT_AUCTION" -> products.createAuction(user, p);
       case "UPDATE_PRODUCT_AUCTION" -> products.updateAuction(user, p);

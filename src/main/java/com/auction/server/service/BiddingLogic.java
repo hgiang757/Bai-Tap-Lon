@@ -43,7 +43,7 @@ final class BiddingLogic {
     }
     acceptBid(a, user, amount, false, acceptedAt);
     processAutoBids(a, acceptedAt);
-    return obj("auction", context.snapshot(a), "bids", a.history());
+    return obj("auction", context.snapshot(a), "bids", StateJsonMapper.historyJson(a));
   }
 
   private void acceptBid(

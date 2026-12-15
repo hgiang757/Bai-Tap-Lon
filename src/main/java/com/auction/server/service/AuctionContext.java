@@ -128,7 +128,7 @@ final class AuctionContext {
             "auction",
             auction == null ? JsonNull.INSTANCE : snapshot(auction));
     if (type.equals("BID_PLACED")) {
-      emitted.add("bid", auction.latestBid());
+      emitted.add("bid", StateJsonMapper.bidJson(auction.bids().getLast()));
     }
     events.add(emitted);
   }

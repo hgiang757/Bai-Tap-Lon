@@ -1,14 +1,13 @@
 package com.auction.server.service;
 
-import com.auction.server.dao.AuctionJsonMapper;
 import com.auction.server.model.Auction;
 import com.auction.server.model.AuctionStatus;
 import com.auction.server.model.BidTransaction;
 import com.auction.server.model.Item;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -68,21 +67,13 @@ final class AuctionListing {
     return List.copyOf(bids.subList(Math.max(0, bids.size() - limit), bids.size()));
   }
 
-  JsonArray history() {
-    JsonArray out = new JsonArray();
-    for (BidTransaction bid : bids) {
-      JsonObject json = AuctionJsonMapper.bid(bid);
-      JsonObject extra = bidExtras.get(bid.id());
-      if (extra != null) {
-        extra.deepCopy().entrySet().forEach(e -> json.add(e.getKey(), e.getValue()));
-      }
-      out.add(json);
-    }
-    return out;
+  List<BidTransaction> bids() {
+    return Collections.unmodifiableList(bids);
   }
 
-  JsonObject latestBid() {
-    return AuctionJsonMapper.bid(bids.getLast());
+  JsonObject bidExtras(String bidId) {
+    JsonObject extra = bidExtras.get(bidId);
+    return extra == null ? null : extra.deepCopy();
   }
 
   boolean deleted() {
