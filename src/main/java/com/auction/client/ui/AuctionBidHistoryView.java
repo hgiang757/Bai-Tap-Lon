@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
+import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.chart.LineChart;
 import javafx.scene.chart.NumberAxis;
@@ -86,6 +87,9 @@ public final class AuctionBidHistoryView {
     priceAxis.setTickMarkVisible(false);
     priceAxis.setMinorTickVisible(false);
     timeAxis.setTickLabelRotation(0);
+    timeAxis.setTickLabelGap(8);
+    priceAxis.setTickLabelGap(8);
+    priceAxis.setPadding(new Insets(0, 4, 12, 0));
     timeAxis.setTickLabelFormatter(
         new StringConverter<>() {
           @Override

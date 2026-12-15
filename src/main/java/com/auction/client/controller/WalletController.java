@@ -306,6 +306,12 @@ public class WalletController implements DisposableView {
         .textProperty()
         .addListener(
             (o, a, b) -> {
+              if (b == null || b.isBlank()) {
+                format.setText("");
+                after.setText("");
+                error.setText("");
+                return;
+              }
               try {
                 long n = FormatUtil.parsePositiveVnd(b);
                 format.setText(FormatUtil.formatCurrency(n));
@@ -313,11 +319,17 @@ public class WalletController implements DisposableView {
                     "Tổng số dư sau giao dịch: "
                         + FormatUtil.formatCurrency(
                             deposit ? Math.addExact(balance, n) : balance - n));
-              } catch (NumberFormatException | ArithmeticException ex) {
+                error.setText(validateTransactionAmount(n, deposit));
+              } catch (NumberFormatException ex) {
                 format.setText("");
                 after.setText("Tổng số dư sau giao dịch: —");
+                error.setText("Số tiền phải là số nguyên dương.");
+              } catch (ArithmeticException ex) {
+                format.setText("");
+                after.setText("Tổng số dư sau giao dịch: —");
+                error.setText(
+                    "Tổng số dư sau giao dịch vượt quá hạn mức tối đa 9.000.000.000.000 ₫.");
               }
-              error.setText("");
             });
     VBox content =
         new VBox(10, new Label("Số tiền (₫)"), input, format, quick, after, error, simulation);
@@ -335,17 +347,9 @@ public class WalletController implements DisposableView {
             error.setText("Số tiền phải là số nguyên dương.");
             return;
           }
-          if (n > Validators.MAX_MONEY) {
-            error.setText("Số tiền giao dịch không hợp lệ (tối đa 9.000.000.000.000 ₫).");
-            return;
-          }
-          if (deposit && n < Validators.MIN_DEPOSIT) {
-            error.setText("Số tiền nạp tối thiểu là 10.000 ₫.");
-            return;
-          }
-          if (deposit && Validators.exceedsWalletLimit(balance, n)) {
-            error.setText(
-                "Tổng số dư sau giao dịch vượt quá hạn mức tối đa 9.000.000.000.000 ₫.");
+          String validationError = validateTransactionAmount(n, deposit);
+          if (!validationError.isEmpty()) {
+            error.setText(validationError);
             return;
           }
           submit.setDisable(true);
@@ -368,6 +372,19 @@ public class WalletController implements DisposableView {
               });
         });
     dialog.showAndWait();
+  }
+
+  private String validateTransactionAmount(long amount, boolean deposit) {
+    if (amount > Validators.MAX_MONEY) {
+      return "Số tiền giao dịch không hợp lệ (tối đa 9.000.000.000.000 ₫).";
+    }
+    if (deposit && amount < Validators.MIN_DEPOSIT) {
+      return "Số tiền nạp tối thiểu là 10.000 ₫.";
+    }
+    if (deposit && Validators.exceedsWalletLimit(balance, amount)) {
+      return "Tổng số dư sau giao dịch vượt quá hạn mức tối đa 9.000.000.000.000 ₫.";
+    }
+    return "";
   }
 
   private void showError(String text) {

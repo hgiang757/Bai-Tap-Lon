@@ -69,6 +69,7 @@
     -fx-alignment: CENTER_LEFT;
     -fx-padding: 0;
 }
+.top-bar > VBox, .top-bar > HBox { -fx-alignment: CENTER_LEFT; }
 .top-bar .top-logo-icon .glyph { -fx-fill: #FBBF24; }
 .top-bar .search-field-container .icon-muted .glyph { -fx-fill: #64748B; }
 .top-bar .search-bar {

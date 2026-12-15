@@ -58,10 +58,14 @@ public class Main extends Application {
 
     } catch (IOException | RuntimeException e) {
       LOGGER.log(Level.SEVERE, "Không thể khởi động ứng dụng JavaFX.", e);
-      new Alert(
+      Alert alert =
+          new Alert(
               Alert.AlertType.ERROR,
-              "Không thể mở ứng dụng đấu giá. Hãy kiểm tra cài đặt và thử lại.")
-          .showAndWait();
+              "Không thể mở ứng dụng đấu giá. Hãy kiểm tra cài đặt và thử lại.");
+      alert.setTitle("Lỗi khởi động");
+      alert.setHeaderText("Không thể khởi động ứng dụng");
+      ViewNavigator.localizeCloseButton(alert);
+      alert.showAndWait();
       Platform.exit();
     }
   }

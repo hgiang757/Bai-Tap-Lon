@@ -242,33 +242,39 @@ public final class ViewNavigator {
   /** Displays a non-blocking error dialog attached to the current view. */
   public static void showError(String header, String message) {
     Alert alert = new Alert(Alert.AlertType.ERROR, message);
-    prepareDialog(alert);
+    alert.setTitle("Lỗi");
     if (header != null) {
       alert.setHeaderText(header);
     }
+    attachBoundedContent(alert, message, false);
+    localizeCloseButton(alert);
+    prepareDialog(alert);
     alert.show();
   }
 
   /** Displays a blocking error dialog attached to the current view. */
   public static void showErrorAndWait(String title, String header, String message) {
     Alert alert = new Alert(Alert.AlertType.ERROR, message);
-    prepareDialog(alert);
-    if (title != null) {
-      alert.setTitle(title);
-    }
+    alert.setTitle(title != null && !title.isBlank() ? title : "Lỗi");
     if (header != null) {
       alert.setHeaderText(header);
     }
+    attachBoundedContent(alert, message, false);
+    localizeCloseButton(alert);
+    prepareDialog(alert);
     alert.showAndWait();
   }
 
   /** Displays a non-blocking information dialog attached to the current view. */
   public static void showInfo(String header, String message) {
     Alert alert = new Alert(Alert.AlertType.INFORMATION, message);
-    prepareDialog(alert);
+    alert.setTitle("Thông báo");
     if (header != null) {
       alert.setHeaderText(header);
     }
+    attachBoundedContent(alert, message, false);
+    localizeCloseButton(alert);
+    prepareDialog(alert);
     alert.show();
   }
 
@@ -278,14 +284,34 @@ public final class ViewNavigator {
     alert.setTitle("Chi tiết");
     alert.setHeaderText(header);
     alert.setContentText(message);
+    attachBoundedContent(alert, message, true);
+    localizeCloseButton(alert);
+    prepareDialog(alert);
+    alert.show();
+  }
+
+  /** Localizes standard OK button to Vietnamese close label. */
+  public static void localizeCloseButton(Dialog<?> dialog) {
+    if (dialog.getDialogPane().lookupButton(ButtonType.OK) instanceof Button okButton) {
+      okButton.setText("Đóng");
+    }
+  }
+
+  private static void attachBoundedContent(Alert alert, String message, boolean alwaysScrollable) {
+    if (message == null) {
+      return;
+    }
+    long lineBreaks = message.chars().filter(ch -> ch == '\n').count();
+    if (!alwaysScrollable && message.length() <= 240 && lineBreaks < 4) {
+      return;
+    }
     TextArea content = new TextArea(message);
     content.setEditable(false);
     content.setWrapText(true);
     content.setPrefWidth(480);
     content.setPrefHeight(280);
+    content.setMaxHeight(320);
     alert.getDialogPane().setContent(content);
-    prepareDialog(alert);
-    alert.show();
   }
 
   /** Localizes standard OK and Cancel buttons to Vietnamese labels. */

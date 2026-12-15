@@ -209,7 +209,7 @@ public final class AuctionAssistantView extends StackPane {
           String price =
               reply.hasBids() ? "Giá đấu lúc hỏi: " : "Giá khởi điểm (chưa có lượt đấu): ";
           addMessage(
-              reply.answer()
+              formatAnswer(reply.answer())
                   + "\n\n"
                   + price
                   + FormatUtil.formatCurrency(reply.currentPrice())
@@ -229,6 +229,16 @@ public final class AuctionAssistantView extends StackPane {
                   : "Trợ lý chưa trả lời được. Vui lòng thử lại.",
               "assistant-error");
         });
+  }
+
+  private static String formatAnswer(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return "";
+    }
+    return raw.replaceAll("(?m)^\\s*\\*\\s+", "• ")
+        .replace("**", "")
+        .replace("`", "")
+        .strip();
   }
 
   private void setBusy(boolean running) {

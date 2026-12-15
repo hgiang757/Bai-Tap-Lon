@@ -12,6 +12,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
 
 /** Thanh điều hướng dùng chung, cập nhật tài khoản mỗi khi được hiển thị. */
 public final class AppHeader extends HBox {
@@ -41,6 +42,7 @@ public final class AppHeader extends HBox {
 
   /** Installs shared account and connection controls when the header joins a scene. */
   public AppHeader() {
+    setAlignment(Pos.CENTER_LEFT);
     sceneProperty()
         .addListener(
             (obs, oldScene, scene) -> {
@@ -58,9 +60,14 @@ public final class AppHeader extends HBox {
   }
 
   private void refreshAccount() {
+    setAlignment(Pos.CENTER_LEFT);
     for (Node child : getChildren()) {
       if (child instanceof Button button) {
         button.setMinWidth(Region.USE_PREF_SIZE);
+      } else if (child instanceof VBox vbox) {
+        vbox.setAlignment(Pos.CENTER_LEFT);
+      } else if (child instanceof HBox hbox && hbox != account) {
+        hbox.setAlignment(Pos.CENTER_LEFT);
       }
     }
     if (account != null) {
