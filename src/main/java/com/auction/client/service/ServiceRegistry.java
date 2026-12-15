@@ -58,8 +58,7 @@ public final class ServiceRegistry {
 
   /** Closes the configured TCP adapter and clears the shared services. */
   public static synchronized void close() {
-    if (services != null
-        && services.auction() instanceof com.auction.client.service.server.ServerServices adapter) {
+    if (services != null && services.auction() instanceof ServerServices adapter) {
       adapter.close();
     }
     services = null;
@@ -141,30 +140,6 @@ public final class ServiceRegistry {
         services.auctions());
   }
 
-  /** Replaces the wallet service while validating the complete service set. */
-  public static synchronized void setWalletService(WalletService service) {
-    validateMode();
-    setServices(
-        services.auction(),
-        service,
-        services.autoBid(),
-        services.products(),
-        services.users(),
-        services.auctions());
-  }
-
-  /** Replaces the automatic bidding service while validating the complete service set. */
-  public static synchronized void setAutoBidService(AutoBidService service) {
-    validateMode();
-    setServices(
-        services.auction(),
-        services.wallet(),
-        service,
-        services.products(),
-        services.users(),
-        services.auctions());
-  }
-
   /** Replaces the product service while validating the complete service set. */
   public static synchronized void setProductService(ProductService service) {
     validateMode();
@@ -175,29 +150,5 @@ public final class ServiceRegistry {
         service,
         services.users(),
         services.auctions());
-  }
-
-  /** Replaces the user administration service while validating the complete service set. */
-  public static synchronized void setUserAdminService(UserAdminService service) {
-    validateMode();
-    setServices(
-        services.auction(),
-        services.wallet(),
-        services.autoBid(),
-        services.products(),
-        service,
-        services.auctions());
-  }
-
-  /** Replaces the auction administration service while validating the complete service set. */
-  public static synchronized void setAuctionAdminService(AuctionAdminService service) {
-    validateMode();
-    setServices(
-        services.auction(),
-        services.wallet(),
-        services.autoBid(),
-        services.products(),
-        services.users(),
-        service);
   }
 }

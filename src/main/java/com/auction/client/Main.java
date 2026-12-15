@@ -1,9 +1,14 @@
 package com.auction.client;
 
+import com.auction.client.model.UserRole;
 import com.auction.client.navigation.ViewNavigator;
+import com.auction.client.service.ServiceRegistry;
 import java.io.IOException;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.scene.control.Alert;
 import javafx.scene.text.Font;
 import javafx.stage.Stage;
 
@@ -17,25 +22,23 @@ public class Main extends Application {
   @Override
   public void start(Stage primaryStage) {
     try {
-      com.auction.client.service.ServiceRegistry.validateMode();
-      com.auction.client.service.ServiceRegistry.getService()
+      ServiceRegistry.validateMode();
+      ServiceRegistry.getService()
           .addChangeListener(
               type -> {
                 if (type.equals("SESSION_EXPIRED") || type.equals("USER_CHANGED")) {
-                  javafx.application.Platform.runLater(
+                  Platform.runLater(
                       () -> {
                         try {
                           ViewNavigator.clearHistory();
-                          var user =
-                              com.auction.client.service.ServiceRegistry.getService()
-                                  .getCurrentUser();
+                          var user = ServiceRegistry.getService().getCurrentUser();
                           ViewNavigator.navigate(
                               user == null
                                   ? ViewNavigator.Route.AUTH
-                                  : user.getRole() == com.auction.client.model.UserRole.ADMIN
+                                  : user.getRole() == UserRole.ADMIN
                                       ? ViewNavigator.Route.ADMIN
                                       : ViewNavigator.Route.DASHBOARD);
-                        } catch (java.io.IOException e) {
+                        } catch (IOException e) {
                           LOGGER.warning(e.getMessage());
                         }
                       });
@@ -51,22 +54,22 @@ public class Main extends Application {
       primaryStage.setMinHeight(640);
 
       // Nạp màn hình đầu tiên: AuthView (Login/Register)
-      ViewNavigator.loadView("/com/auction/client/views/auth-view.fxml", "Đăng nhập / Đăng ký");
+      ViewNavigator.loadView(ViewNavigator.Route.AUTH.getPath(), "Đăng nhập / Đăng ký");
 
     } catch (IOException | RuntimeException e) {
-      LOGGER.log(java.util.logging.Level.SEVERE, "Không thể khởi động ứng dụng JavaFX.", e);
-      new javafx.scene.control.Alert(
-              javafx.scene.control.Alert.AlertType.ERROR,
+      LOGGER.log(Level.SEVERE, "Không thể khởi động ứng dụng JavaFX.", e);
+      new Alert(
+              Alert.AlertType.ERROR,
               "Không thể mở ứng dụng đấu giá. Hãy kiểm tra cài đặt và thử lại.")
           .showAndWait();
-      javafx.application.Platform.exit();
+      Platform.exit();
     }
   }
 
   @Override
   public void stop() {
     ViewNavigator.disposeCurrentView();
-    com.auction.client.service.ServiceRegistry.close();
+    ServiceRegistry.close();
   }
 
   /** Starts the JavaFX auction client. */

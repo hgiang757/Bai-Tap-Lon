@@ -9,6 +9,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.scene.image.Image;
@@ -67,8 +68,7 @@ public final class ProductImages {
   /** Timeout cho HTTP; kiểm tra interrupt/deadline giữa các lần đọc và luôn đóng stream. */
   static InputStream open(String path, int connectMillis, int readMillis, long totalMillis)
       throws IOException {
-    long deadline =
-        System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(totalMillis);
+    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(totalMillis);
     if (Thread.currentThread().isInterrupted()) {
       throw new InterruptedIOException("Đã hủy tải ảnh.");
     }
@@ -114,23 +114,6 @@ public final class ProductImages {
         return in.skip(n);
       }
     };
-  }
-
-  /** Chỉ xóa bản sao do ứng dụng quản lý. */
-  public static void deleteImportedImage(String path, String auctionId) throws IOException {
-    if (path == null || path.isBlank() || auctionId == null) {
-      return;
-    }
-    try {
-      Path file = Path.of(path).toAbsolutePath().normalize();
-      Path directory = imageDirectory().toAbsolutePath().normalize();
-      if (directory.equals(file.getParent())
-          && file.getFileName().toString().startsWith(auctionId + ".")) {
-        Files.deleteIfExists(file);
-      }
-    } catch (java.nio.file.InvalidPathException ex) {
-      LOGGER.log(Level.WARNING, "Đường dẫn ảnh không hợp lệ: " + path, ex);
-    }
   }
 
   private static Path imageDirectory() {

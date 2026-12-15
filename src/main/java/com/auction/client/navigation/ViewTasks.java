@@ -1,7 +1,9 @@
 package com.auction.client.navigation;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executor;
@@ -112,10 +114,23 @@ public final class ViewTasks implements AutoCloseable {
     }
   }
 
+  /** Submits a void background task without requiring callers to return null. */
+  public boolean submit(
+      String key, Runnable work, Runnable success, Consumer<Throwable> failure) {
+    return submit(
+        key,
+        () -> {
+          work.run();
+          return null;
+        },
+        ignored -> success.run(),
+        failure);
+  }
+
   private void deliver(String key, long version, Runnable action) {
     dispatch(
         () -> {
-          if (!java.util.Objects.equals(versions.get(key), version)) {
+          if (!Objects.equals(versions.get(key), version)) {
             return;
           }
           versions.remove(key);
@@ -140,7 +155,7 @@ public final class ViewTasks implements AutoCloseable {
     if (!cancellable) {
       throw new IllegalStateException("Không hủy lệnh nghiệp vụ đã nhận.");
     }
-    for (String key : java.util.List.copyOf(versions.keySet())) {
+    for (String key : List.copyOf(versions.keySet())) {
       cancel(key);
     }
   }

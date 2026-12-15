@@ -3,12 +3,14 @@ package com.auction.client.util;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 
 /** Các phép tính thời gian dùng trong biểu mẫu phiên đấu giá. */
 public final class AuctionTime {
+  public static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
   private static final DateTimeFormatter TIME =
       DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT);
 
@@ -54,7 +56,7 @@ public final class AuctionTime {
     return "Phiên kéo dài "
         + result.toString().trim()
         + ", kết thúc lúc "
-        + end.format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+        + end.format(FormatUtil.DATE_TIME_FORMAT)
         + ".";
   }
 }

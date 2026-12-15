@@ -15,89 +15,90 @@ import java.time.LocalDateTime;
 final class ServerMapper {
   private ServerMapper() {}
 
-  static String text(JsonObject o, String k) {
-    return !o.has(k) || o.get(k).isJsonNull() ? "" : o.get(k).getAsString();
+  static String text(JsonObject json, String key) {
+    return !json.has(key) || json.get(key).isJsonNull() ? "" : json.get(key).getAsString();
   }
 
-  static long longValue(JsonObject o, String k) {
-    return o.get(k).getAsLong();
+  static long longValue(JsonObject json, String key) {
+    return json.get(key).getAsLong();
   }
 
-  static LocalDateTime time(JsonObject o, String k) {
-    return LocalDateTime.parse(text(o, k));
+  static LocalDateTime time(JsonObject json, String key) {
+    return LocalDateTime.parse(text(json, key));
   }
 
-  static User user(JsonObject o) {
+  static User user(JsonObject json) {
     return new User(
-        text(o, "id"),
-        text(o, "username"),
-        text(o, "fullName"),
-        text(o, "email"),
-        UserRole.valueOf(text(o, "role")),
-        longValue(o, "balance"));
+        text(json, "id"),
+        text(json, "username"),
+        text(json, "fullName"),
+        text(json, "email"),
+        UserRole.valueOf(text(json, "role")),
+        longValue(json, "balance"));
   }
 
-  static Auction auction(JsonObject o) {
+  static Auction auction(JsonObject json) {
     Item item =
         new Item(
-            text(o, "itemId"),
-            text(o, "name"),
-            text(o, "description"),
-            text(o, "category"),
-            longValue(o, "startingPrice"),
-            text(o, "sellerUsername"));
-    Auction a =
+            text(json, "itemId"),
+            text(json, "name"),
+            text(json, "description"),
+            text(json, "category"),
+            longValue(json, "startingPrice"),
+            text(json, "sellerUsername"));
+    String highestBidder = text(json, "highestBidderUsername");
+    Auction auction =
         new Auction(
-            text(o, "id"),
+            text(json, "id"),
             item,
-            text(o, "sellerUsername"),
-            longValue(o, "currentPrice"),
-            text(o, "highestBidderUsername").isBlank() ? null : text(o, "highestBidderUsername"),
-            AuctionStatus.valueOf(text(o, "status")),
-            time(o, "startTime"),
-            time(o, "endTime"),
-            longValue(o, "minBidStep"));
-    a.setTotalBids((int) longValue(o, "totalBids"));
-    a.setCancellationReason(text(o, "cancellationReason"));
-    return a;
+            text(json, "sellerUsername"),
+            longValue(json, "currentPrice"),
+            highestBidder.isBlank() ? null : highestBidder,
+            AuctionStatus.valueOf(text(json, "status")),
+            time(json, "startTime"),
+            time(json, "endTime"),
+            longValue(json, "minBidStep"));
+    auction.setTotalBids((int) longValue(json, "totalBids"));
+    auction.setCancellationReason(text(json, "cancellationReason"));
+    return auction;
   }
 
-  static Bid bid(JsonObject o) {
+  static Bid bid(JsonObject json) {
     return new Bid(
-        text(o, "id"),
-        text(o, "auctionId"),
-        text(o, "bidderUsername"),
-        longValue(o, "amount"),
-        time(o, "timestamp"),
-        o.get("auto").getAsBoolean());
+        text(json, "id"),
+        text(json, "auctionId"),
+        text(json, "bidderUsername"),
+        longValue(json, "amount"),
+        time(json, "timestamp"),
+        json.get("auto").getAsBoolean());
   }
 
-  static AutoBid auto(JsonObject o) {
-    AutoBid r =
+  static AutoBid auto(JsonObject json) {
+    AutoBid rule =
         new AutoBid(
-            text(o, "id"),
-            text(o, "auctionId"),
-            text(o, "username"),
-            longValue(o, "maxBid"),
-            longValue(o, "increment"),
-            time(o, "createdAt"));
-    r.restoreState(
-        o.get("active").getAsBoolean(),
-        o.get("limitReached").getAsBoolean(),
-        (int) longValue(o, "autoCount"));
-    return r;
+            text(json, "id"),
+            text(json, "auctionId"),
+            text(json, "username"),
+            longValue(json, "maxBid"),
+            longValue(json, "increment"),
+            time(json, "createdAt"));
+    rule.restoreState(
+        json.get("active").getAsBoolean(),
+        json.get("limitReached").getAsBoolean(),
+        (int) longValue(json, "autoCount"));
+    return rule;
   }
 
-  static Transaction transaction(JsonObject o) {
+  static Transaction transaction(JsonObject json) {
     return new Transaction(
-        text(o, "id"),
-        text(o, "username"),
-        TransactionType.valueOf(text(o, "type")),
-        longValue(o, "amount"),
-        longValue(o, "balanceAfter"),
-        time(o, "timestamp"),
-        text(o, "status"),
-        text(o, "note"),
-        text(o, "auctionId"));
+        text(json, "id"),
+        text(json, "username"),
+        TransactionType.valueOf(text(json, "type")),
+        longValue(json, "amount"),
+        longValue(json, "balanceAfter"),
+        time(json, "timestamp"),
+        text(json, "status"),
+        text(json, "note"),
+        text(json, "auctionId"));
   }
 }

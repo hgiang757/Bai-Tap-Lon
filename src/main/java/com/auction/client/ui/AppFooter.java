@@ -2,10 +2,11 @@ package com.auction.client.ui;
 
 import com.auction.client.navigation.ViewNavigator;
 import java.io.IOException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.HBox;
@@ -16,6 +17,7 @@ import javafx.scene.layout.VBox;
 
 /** Builds the common footer and keeps short pages tall enough for the viewport. */
 public final class AppFooter extends VBox {
+  private static final Logger LOGGER = Logger.getLogger(AppFooter.class.getName());
   private static final double CONTENT_BOTTOM_GAP = 40;
 
   /** Builds footer content and its application navigation links. */
@@ -70,11 +72,8 @@ public final class AppFooter extends VBox {
     try {
       ViewNavigator.navigate(route);
     } catch (IOException exception) {
-      exception.printStackTrace();
-      Alert alert = new Alert(Alert.AlertType.ERROR, "Không thể mở trang. Vui lòng thử lại.");
-      ViewNavigator.prepareDialog(alert);
-      alert.setHeaderText("Lỗi giao diện");
-      alert.show();
+      LOGGER.log(Level.WARNING, "Không thể mở trang " + route, exception);
+      ViewNavigator.showError("Lỗi giao diện", "Không thể mở trang. Vui lòng thử lại.");
     }
   }
 }

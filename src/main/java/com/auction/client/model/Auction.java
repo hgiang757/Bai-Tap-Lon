@@ -1,24 +1,19 @@
 package com.auction.client.model;
 
-import java.io.Serializable;
+import com.auction.client.util.FormatUtil;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 
 /** Entity đại diện cho một phiên đấu giá. */
-public class Auction implements Serializable {
-  private static final long serialVersionUID = 1L;
-  private static final DateTimeFormatter TIME_FORMATTER =
-      DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-
-  private String id;
+public class Auction {
+  private final String id;
   private Item item;
-  private String sellerUsername;
+  private final String sellerUsername;
   private double currentPrice;
   private String highestBidderUsername;
   private AuctionStatus status;
-  private LocalDateTime startTime;
+  private final LocalDateTime startTime;
   private LocalDateTime endTime;
-  private double minBidStep;
+  private final double minBidStep;
   private int totalBids;
   private String cancellationReason = "";
 
@@ -29,9 +24,6 @@ public class Auction implements Serializable {
   public void setCancellationReason(String value) {
     cancellationReason = value == null ? "" : value;
   }
-
-  /** Creates a client auction data object for mapping or display. */
-  public Auction() {}
 
   /** Creates a client auction data object for mapping or display. */
   public Auction(
@@ -61,10 +53,6 @@ public class Auction implements Serializable {
     return id;
   }
 
-  public void setId(String id) {
-    this.id = id;
-  }
-
   public Item getItem() {
     return item;
   }
@@ -87,10 +75,6 @@ public class Auction implements Serializable {
 
   public String getSellerUsername() {
     return sellerUsername;
-  }
-
-  public void setSellerUsername(String sellerUsername) {
-    this.sellerUsername = sellerUsername;
   }
 
   public double getCurrentPrice() {
@@ -121,10 +105,6 @@ public class Auction implements Serializable {
     return startTime;
   }
 
-  public void setStartTime(LocalDateTime startTime) {
-    this.startTime = startTime;
-  }
-
   public LocalDateTime getEndTime() {
     return endTime;
   }
@@ -134,15 +114,11 @@ public class Auction implements Serializable {
   }
 
   public String getFormattedEndTime() {
-    return endTime != null ? endTime.format(TIME_FORMATTER) : "Không xác định";
+    return endTime != null ? endTime.format(FormatUtil.DATE_TIME_FORMAT) : "Không xác định";
   }
 
   public double getMinBidStep() {
     return minBidStep;
-  }
-
-  public void setMinBidStep(double minBidStep) {
-    this.minBidStep = minBidStep;
   }
 
   public int getTotalBids() {
@@ -158,11 +134,11 @@ public class Auction implements Serializable {
   }
 
   public String getFormattedCurrentPrice() {
-    return com.auction.client.util.FormatUtil.formatCurrency(currentPrice);
+    return FormatUtil.formatCurrency(currentPrice);
   }
 
   public String getFormattedStartingPrice() {
-    return com.auction.client.util.FormatUtil.formatCurrency(getStartingPrice());
+    return FormatUtil.formatCurrency(getStartingPrice());
   }
 
   @Override

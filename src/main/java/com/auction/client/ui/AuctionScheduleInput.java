@@ -13,6 +13,8 @@ import java.time.format.ResolverStyle;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.function.Supplier;
+import javafx.css.PseudoClass;
+import javafx.geometry.Pos;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
@@ -223,7 +225,7 @@ public final class AuctionScheduleInput extends VBox {
         .addListener(
             (o, before, focused) ->
                 picker.pseudoClassStateChanged(
-                    javafx.css.PseudoClass.getPseudoClass("entry-focused"), focused));
+                    PseudoClass.getPseudoClass("entry-focused"), focused));
     return picker;
   }
 
@@ -242,7 +244,7 @@ public final class AuctionScheduleInput extends VBox {
     label.getStyleClass().add("seller-field-label");
     label.setLabelFor(day);
     HBox inputs = new HBox(8, day, time);
-    inputs.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+    inputs.setAlignment(Pos.CENTER_LEFT);
     HBox.setHgrow(day, Priority.ALWAYS);
     return new VBox(6, label, inputs);
   }

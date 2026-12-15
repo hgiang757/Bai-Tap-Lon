@@ -5,7 +5,6 @@ import com.auction.client.ui.AppFooter;
 import com.auction.client.ui.SmoothScroll;
 import java.io.IOException;
 import javafx.fxml.FXML;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.VBox;
@@ -73,10 +72,7 @@ public class GuideController {
     try {
       ViewNavigator.back();
     } catch (IOException exception) {
-      Alert alert = new Alert(Alert.AlertType.ERROR, "Không thể quay lại màn hình trước đó.");
-      ViewNavigator.prepareDialog(alert);
-      alert.setHeaderText("Lỗi giao diện");
-      alert.show();
+      ViewNavigator.showError("Lỗi giao diện", "Không thể quay lại màn hình trước đó.");
     }
   }
 }

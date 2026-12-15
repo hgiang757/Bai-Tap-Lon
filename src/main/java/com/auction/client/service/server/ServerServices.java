@@ -29,6 +29,8 @@ import com.auction.client.service.ProductService;
 import com.auction.client.service.UserAdminService;
 import com.auction.client.service.WalletService;
 import com.auction.client.service.WalletSnapshot;
+import com.auction.client.util.AuctionTime;
+import com.auction.client.util.Validators;
 import com.auction.shared.AssistantChat;
 import com.auction.shared.AssistantChat.Reply;
 import com.auction.shared.JsonProtocol;
@@ -38,21 +40,27 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -60,6 +68,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /** All six adapters share one authenticated transport; never falls back to mock. */
 public final class ServerServices
@@ -70,6 +80,7 @@ public final class ServerServices
         UserAdminService,
         AuctionAdminService,
         AutoCloseable {
+  private static final Logger LOGGER = Logger.getLogger(ServerServices.class.getName());
   private final JsonTransport transport;
   private final Path directory;
   private final Object writes = new Object();
@@ -156,7 +167,7 @@ public final class ServerServices
       }
       try {
         clockOffset = Duration.between(
-            LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")),
+            LocalDateTime.now(AuctionTime.ZONE),
             LocalDateTime.parse(text(response, "serverTime")));
       } catch (DateTimeParseException e) {
         transport.disconnect();
@@ -262,8 +273,7 @@ public final class ServerServices
     }
   }
 
-  private record CommandLock(java.nio.channels.FileChannel channel, java.nio.channels.FileLock lock)
-      implements AutoCloseable {
+  private record CommandLock(FileChannel channel, FileLock lock) implements AutoCloseable {
     @Override
     public void close() throws IOException {
       try {
@@ -279,7 +289,7 @@ public final class ServerServices
       Path file = pendingFile();
       Files.createDirectories(file.getParent());
       var channel =
-          java.nio.channels.FileChannel.open(
+          FileChannel.open(
               file.resolveSibling(file.getFileName() + ".lock"),
               StandardOpenOption.CREATE,
               StandardOpenOption.WRITE);
@@ -293,7 +303,7 @@ public final class ServerServices
         channel.close();
         throw e;
       }
-    } catch (java.nio.channels.OverlappingFileLockException e) {
+    } catch (OverlappingFileLockException e) {
       throw new ServerError("CONFLICT", "Một cửa sổ khác đang đối soát lệnh.");
     } catch (IOException e) {
       throw new IllegalStateException("Không khóa được sổ lệnh cục bộ; thao tác chưa gửi.", e);
@@ -306,12 +316,12 @@ public final class ServerServices
       Files.createDirectories(file.getParent());
       Path temp = file.resolveSibling(file.getFileName() + ".tmp");
       try (var channel =
-          java.nio.channels.FileChannel.open(
+          FileChannel.open(
               temp,
               StandardOpenOption.CREATE,
               StandardOpenOption.TRUNCATE_EXISTING,
               StandardOpenOption.WRITE)) {
-        var bytes = java.nio.ByteBuffer.wrap(command.toString().getBytes(StandardCharsets.UTF_8));
+        var bytes = ByteBuffer.wrap(command.toString().getBytes(StandardCharsets.UTF_8));
         while (bytes.hasRemaining()) {
           channel.write(bytes);
         }
@@ -357,7 +367,7 @@ public final class ServerServices
         if (previous != null) {
           resolve(previous);
           throw new IllegalStateException(
-              "Lệnh trước đã được đối soát. Hãy tải lại dữ liệu rồi thực hiện thao" + " tác mới.");
+              "Lệnh trước đã được đối soát. Hãy tải lại dữ liệu rồi thực hiện thao tác mới.");
         }
         JsonObject command = obj("action", action, "commandId", UUID.randomUUID().toString());
         command.add("payload", payload.deepCopy());
@@ -485,7 +495,7 @@ public final class ServerServices
 
   @Override
   public LocalDateTime serverNow() {
-    return LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).plus(clockOffset);
+    return LocalDateTime.now(AuctionTime.ZONE).plus(clockOffset);
   }
 
   private List<Auction> auctions(JsonElement data) {
@@ -553,7 +563,7 @@ public final class ServerServices
     if (!Double.isFinite(value)
         || value <= 0
         || value != Math.rint(value)
-        || value > 9_000_000_000_000L) {
+        || value > Validators.MAX_MONEY) {
       throw new ServerError(
           "VALIDATION_ERROR", "Số tiền phải là số nguyên dương trong giới hạn cho phép.");
     }
@@ -573,15 +583,19 @@ public final class ServerServices
   }
 
   @Override
-  public void saveProduct(Auction a, String imagePath) {
+  public void saveProduct(Auction auction, String imagePath) {
     if (currentUser == null) {
       throw new ServerError("UNAUTHENTICATED", "");
     }
-    requireProduct(a);
-    boolean editing =
-        listProducts(currentUser.getUsername()).stream()
-            .anyMatch(old -> old.getId().equals(a.getId()));
-    saveProduct(a, imagePath, false, editing);
+    requireProduct(auction);
+    boolean editing = false;
+    for (Auction existing : listProducts(currentUser.getUsername())) {
+      if (existing.getId().equals(auction.getId())) {
+        editing = true;
+        break;
+      }
+    }
+    saveProduct(auction, imagePath, false, editing);
   }
 
   @Override
@@ -655,8 +669,7 @@ public final class ServerServices
       Files.createDirectories(cache);
       byte[] bytes = Base64.getDecoder().decode(data);
       String hash =
-          HexFormat.of()
-              .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+          HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
       Path file = cache.resolve(hash + ".img");
       synchronized (imageCache) {
         if (!Files.exists(file)) {
@@ -676,14 +689,19 @@ public final class ServerServices
       return file.toString();
     } catch (IllegalArgumentException e) {
       throw new IllegalStateException("Máy chủ trả về dữ liệu ảnh không hợp lệ.", e);
-    } catch (IOException | java.security.NoSuchAlgorithmException e) {
+    } catch (IOException | NoSuchAlgorithmException e) {
       throw new IllegalStateException("Không lưu được ảnh tải từ server.", e);
     }
   }
 
   @Override
   public List<Item> getSellerItems(String seller) {
-    return listProducts(seller).stream().map(Auction::getItem).toList();
+    List<Auction> products = listProducts(seller);
+    List<Item> items = new ArrayList<>(products.size());
+    for (Auction product : products) {
+      items.add(product.getItem());
+    }
+    return List.copyOf(items);
   }
 
   @Override
@@ -706,25 +724,26 @@ public final class ServerServices
 
   @Override
   public boolean updateItem(Item item) {
-    Auction a =
-        listProducts(currentUser.getUsername()).stream()
-            .filter(v -> v.getItem().getId().equals(item.getId()))
-            .findFirst()
-            .orElseThrow();
-    a.setItem(item);
-    saveProduct(a, null);
+    Auction existing = findProductByItemId(item.getId());
+    existing.setItem(item);
+    saveProduct(existing, null);
     return true;
   }
 
   @Override
   public boolean deleteItem(String id) {
-    Auction a =
-        listProducts(currentUser.getUsername()).stream()
-            .filter(v -> v.getItem().getId().equals(id))
-            .findFirst()
-            .orElseThrow();
-    deleteProduct(currentUser.getUsername(), a.getId());
+    Auction existing = findProductByItemId(id);
+    deleteProduct(currentUser.getUsername(), existing.getId());
     return true;
+  }
+
+  private Auction findProductByItemId(String itemId) {
+    for (Auction product : listProducts(currentUser.getUsername())) {
+      if (product.getItem().getId().equals(itemId)) {
+        return product;
+      }
+    }
+    throw new NoSuchElementException("Item not found: " + itemId);
   }
 
   @Override
@@ -859,7 +878,7 @@ public final class ServerServices
       try {
         listener.accept(type);
       } catch (RuntimeException e) {
-        System.err.println(e.getMessage());
+        LOGGER.log(Level.WARNING, "Lỗi listener sự kiện " + type, e);
       }
     }
   }
@@ -889,7 +908,7 @@ public final class ServerServices
           listener.accept(b);
         } catch (RuntimeException error) {
           // One broken view must not suppress other observers or the change event.
-          System.err.println("Bid listener failed: " + error.getMessage());
+          LOGGER.log(Level.WARNING, "Lỗi listener lượt đặt giá.", error);
         }
       }
     }
