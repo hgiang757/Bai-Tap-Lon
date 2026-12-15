@@ -177,16 +177,22 @@ final class AuthLogic {
       case "UNLOCK_USER" -> user.unlock();
       case "DELETE_USER" -> {
         requireNoActiveAuctionObligations(userId);
-        if (user.wallet().balance() > 0) {
-          throw error("WALLET_BALANCE_NOT_ZERO", "Withdraw the remaining balance before deletion");
-        }
+        requireEmptyWallet(user);
         user.delete();
       }
       case "CHANGE_USER_ROLE" -> {
-        requireNoActiveAuctionObligations(userId);
         String role = required(payload, "role", 10);
         if (!Set.of("ADMIN", "BIDDER", "SELLER").contains(role)) {
           throw error("VALIDATION_ERROR", "Unknown role");
+        }
+        // Chỉ tắt đặt giá tự động và phát sự kiện khi vai trò thực sự thay đổi.
+        if (role.equals(user.getRoleName())) {
+          return publicUser(user);
+        }
+        requireNoActiveAuctionObligations(userId);
+        if (role.equals("ADMIN")) {
+          // Quản trị viên không có quyền rút tiền từ ví người tham gia.
+          requireEmptyWallet(user);
         }
         user = context.state.changeRole(user, role);
       }
@@ -201,13 +207,21 @@ final class AuthLogic {
     return publicUser(user);
   }
 
+  private static void requireEmptyWallet(User user) {
+    if (user.wallet().balance() > 0) {
+      throw error("WALLET_BALANCE_NOT_ZERO", "Withdraw the remaining balance first");
+    }
+  }
+
   private void requireNoActiveAuctionObligations(String userId) {
     // Bên mua có tiền đang giữ hoặc bên bán có phiên sắp mở, đang chạy.
     if (wallets.heldBalance(userId) > 0) {
       throw error("CONFLICT", "Account has active auction obligations");
     }
     for (AuctionListing auction : context.state.auctions.values()) {
-      if (auction.terms.sellerId().equals(userId)
+      // Phiên sắp mở đã xóa vẫn có thể mang trạng thái OPEN trong file cũ.
+      if (!auction.deleted()
+          && auction.terms.sellerId().equals(userId)
           && auction.terms.status().isActive()) {
         throw error("CONFLICT", "Account has active auction obligations");
       }

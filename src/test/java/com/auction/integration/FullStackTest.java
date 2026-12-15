@@ -216,6 +216,23 @@ class FullStackTest {
   }
 
   @Test
+  void promotingToAdminRequiresAnEmptyWallet() {
+    String userId = buyer.getCurrentUser().getId();
+    String adminId = admin.getCurrentUser().getId();
+    final long balance = buyer.getBalance("bidder_hieu");
+    ServerError error = assertThrows(ServerError.class,
+        () -> admin.setRole(adminId, userId, UserRole.ADMIN));
+    assertEquals("WALLET_BALANCE_NOT_ZERO", error.code());
+    assertTrue(error.getMessage().contains("quản trị viên"));
+    assertEquals(balance, buyer.getBalance("bidder_hieu"));
+
+    buyer.withdraw("bidder_hieu", balance);
+    admin.setRole(adminId, userId, UserRole.ADMIN);
+    assertTrue(buyer.login("bidder_hieu", "Bidder12345", null));
+    assertEquals(UserRole.ADMIN, buyer.getCurrentUser().getRole());
+  }
+
+  @Test
   void adminCanDeleteAccountOnlyAfterRemainingBalanceIsWithdrawn() {
     String userId = buyer.getCurrentUser().getId();
     String adminId = admin.getCurrentUser().getId();

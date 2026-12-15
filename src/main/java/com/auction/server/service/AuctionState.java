@@ -41,9 +41,6 @@ final class AuctionState {
   }
 
   User changeRole(User account, String role) {
-    if (role.equals(account.getRoleName())) {
-      return account;
-    }
     User replacement = addAccount(role, account.getId(), account.getUsername(),
         account.getPasswordHash(), account.getEmail(), account.wallet().balance(),
         accountMetadata.get(account.getId()));

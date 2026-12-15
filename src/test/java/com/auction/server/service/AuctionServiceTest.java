@@ -484,6 +484,56 @@ class AuctionServiceTest {
   }
 
   @Test
+  void deletedListingDoesNotBlockRoleChangeOrDeletionAfterRestart() throws Exception {
+    JsonObject account = ok("REGISTER", "", obj(
+        "username", "new_seller", "password", "Seller123", "fullName", "An",
+        "email", "an@example.test", "role", "SELLER")).getAsJsonObject();
+    String owner = login("new_seller", "Seller123");
+    JsonObject change = obj("userId", account.get("id"), "role", "BIDDER");
+    JsonObject listing = ok("CREATE_PRODUCT_AUCTION", owner, product(60, 60)).getAsJsonObject();
+
+    fail("CONFLICT", "CHANGE_USER_ROLE", admin, change);
+    fail("CONFLICT", "DELETE_USER", admin, change);
+    ok("DELETE_PRODUCT_AUCTION", owner, obj("auctionId", listing.get("id")));
+    assertTrue(ok("LIST_MY_PRODUCTS", owner, obj()).getAsJsonArray().isEmpty());
+
+    app.close();
+    clock.advance(180);
+    app = new AuctionService(directory, clock, false, events::add);
+    admin = login("admin_hieu", "Admin12345");
+    JsonObject changed = ok("CHANGE_USER_ROLE", admin, change).getAsJsonObject();
+    assertEquals("BIDDER", changed.get("role").getAsString());
+    assertTrue(ok("DELETE_USER", admin, change).getAsJsonObject().get("deleted").getAsBoolean());
+  }
+
+  @Test
+  void reselectingRolePreservesAutoBidWithoutPublishingChanges() {
+    String id = running();
+    final JsonObject target = obj("userId", app.authenticatedUserId(buyer), "role", "BIDDER");
+    ok("SET_MY_AUTO_BID", buyer, obj("auctionId", id, "maxBid", 3_000_000, "increment", 100_000));
+    // Khi đang dẫn đầu, chỉ việc đổi sang vai trò khác mới bị chặn.
+    ok("CHANGE_USER_ROLE", admin, target);
+    fail("CONFLICT", "CHANGE_USER_ROLE", admin,
+        obj("userId", app.authenticatedUserId(buyer), "role", "SELLER"));
+
+    // Sau khi bị vượt giá, quy tắc vẫn chờ đủ tiền để có thể đặt tiếp.
+    ok("WITHDRAW_SIMULATED", buyer, obj("amount", available(buyer)));
+    ok("PLACE_BID", other, bid(id, 1_200_000));
+    JsonObject lookup = obj("auctionId", id);
+    JsonObject rule = ok("GET_MY_AUTO_BID", buyer, lookup).getAsJsonObject();
+    assertTrue(rule.get("active").getAsBoolean());
+    events.clear();
+    ok("CHANGE_USER_ROLE", admin, target);
+    assertTrue(events.isEmpty());
+    assertEquals(rule, ok("GET_MY_AUTO_BID", buyer, lookup));
+
+    target.addProperty("role", "SELLER");
+    ok("CHANGE_USER_ROLE", admin, target);
+    JsonObject disabled = ok("GET_MY_AUTO_BID", buyer, lookup).getAsJsonObject();
+    assertFalse(disabled.get("active").getAsBoolean());
+  }
+
+  @Test
   void productCrudChecksOwnerAndPreservesAuctionHistory() {
     JsonObject p = product(3600, 3600);
     String id = ok("CREATE_PRODUCT_AUCTION", seller, p).getAsJsonObject().get("id").getAsString();

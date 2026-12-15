@@ -103,8 +103,10 @@ class AuctionModelIntegrationTest {
     String auctionId = text(products.createAuction(seller, create), "id");
 
     // Quyền sở hữu, giá khởi điểm và ảnh được kiểm tra, cập nhật trực tiếp trên Item.
-    assertThrows(ApiException.class, () -> products.updateAuction(rival, create));
     create.addProperty("auctionId", auctionId);
+    ApiException denied =
+        assertThrows(ApiException.class, () -> products.updateAuction(rival, create));
+    assertEquals("FORBIDDEN", denied.code());
     create.addProperty("startingPrice", 300);
     String pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
         + "+A8AAQUBAScY42YAAAAASUVORK5CYII=";

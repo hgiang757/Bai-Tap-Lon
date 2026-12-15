@@ -30,7 +30,8 @@ public final class ServerError extends IllegalStateException {
       case "WALLET_LIMIT_EXCEEDED" ->
           "Tổng số dư sau giao dịch vượt quá hạn mức tối đa 9.000.000.000.000 ₫.";
       case "WALLET_BALANCE_NOT_ZERO" ->
-          "Người dùng cần rút hết tiền trong ví trước khi xóa tài khoản.";
+          "Người dùng cần rút hết tiền trong ví trước khi xóa tài khoản hoặc chuyển sang vai trò"
+              + " quản trị viên.";
       case "BID_TOO_LOW" -> "Giá đặt phải từ giá hiện tại cộng bước giá tối thiểu trở lên.";
       case "AUCTION_NOT_STARTED" -> "Phiên đấu giá chưa bắt đầu.";
       case "AUCTION_CLOSED" -> "Phiên đã kết thúc hoặc bị hủy.";
