@@ -13,6 +13,7 @@ import com.auction.client.util.Validators;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.prefs.BackingStoreException;
@@ -217,8 +218,7 @@ public class AuthController implements DisposableView {
     }
   }
 
-  private void authenticate(
-      java.util.concurrent.Callable<Boolean> operation, String username, boolean register) {
+  private void authenticate(Callable<Boolean> operation, String username, boolean register) {
     final boolean remember = chkRemember.isSelected();
     busy = true;
     btnSubmit.setDisable(true);
@@ -245,7 +245,7 @@ public class AuthController implements DisposableView {
             showAlert(
                 register
                     ? "Tên đăng nhập hoặc email đã được sử dụng."
-                    : "Sai tên đăng nhập hoặc mật khẩu, hoặc tài khoản đã bị" + " khóa.",
+                    : "Sai tên đăng nhập hoặc mật khẩu, hoặc tài khoản đã bị khóa.",
                 true);
           }
         },
@@ -287,41 +287,43 @@ public class AuthController implements DisposableView {
   }
 
   private boolean validateFields() {
-    boolean u = Validators.username(txtUsername.getText());
-    boolean e = Validators.email(txtEmail.getText());
-    boolean p = Validators.password(txtPassword.getText());
-    final boolean c =
+    boolean validUsername = Validators.username(txtUsername.getText());
+    boolean validEmail = Validators.email(txtEmail.getText());
+    boolean validPassword = Validators.password(txtPassword.getText());
+    final boolean validConfirm =
         !txtConfirm.getText().isEmpty()
             && Validators.matches(txtPassword.getText(), txtConfirm.getText());
     fieldError(
         txtUsername,
         errUsername,
-        isRegisterMode && touchedUsername && !u,
+        isRegisterMode && touchedUsername && !validUsername,
         "Tên đăng nhập dài 3–30 ký tự, gồm chữ, số, dấu cách, _ . - và không bắt đầu/kết"
             + " thúc bằng dấu cách.");
     String emailMessage =
         txtEmail.getText().trim().isEmpty()
             ? "Vui lòng nhập email."
             : "Email chưa đúng định dạng (ví dụ ten@gmail.com).";
-    fieldError(txtEmail, errEmail, isRegisterMode && touchedEmail && !e, emailMessage);
-    boolean showPasswordError = isRegisterMode && touchedPassword && !p;
+    fieldError(
+        txtEmail, errEmail, isRegisterMode && touchedEmail && !validEmail, emailMessage);
+    boolean showPasswordError = isRegisterMode && touchedPassword && !validPassword;
     fieldError(
         txtPassword, errPassword, showPasswordError, "Mật khẩu dài 8–128 ký tự, gồm chữ và số.");
     passwordHint.setVisible(isRegisterMode && !showPasswordError);
     passwordHint.setManaged(isRegisterMode && !showPasswordError);
     boolean showConfirm = isRegisterMode && (touchedConfirm || !txtConfirm.getText().isEmpty());
-    fieldError(txtConfirm, errConfirm, showConfirm && !c, "Mật khẩu nhập lại chưa khớp");
-    if (showConfirm && c) {
+    fieldError(
+        txtConfirm, errConfirm, showConfirm && !validConfirm, "Mật khẩu nhập lại chưa khớp");
+    if (showConfirm && validConfirm) {
       errConfirm.setText("Mật khẩu khớp");
       errConfirm.setAccessibleText("Mật khẩu khớp");
       errConfirm.setVisible(true);
       errConfirm.setManaged(true);
     }
     errConfirm.getStyleClass().remove("field-success");
-    if (showConfirm && c) {
+    if (showConfirm && validConfirm) {
       errConfirm.getStyleClass().add("field-success");
     }
-    return u && e && p && c;
+    return validUsername && validEmail && validPassword && validConfirm;
   }
 
   private static String loadRememberedUsername() {

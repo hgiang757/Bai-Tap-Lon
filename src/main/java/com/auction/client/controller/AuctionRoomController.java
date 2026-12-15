@@ -2,15 +2,20 @@ package com.auction.client.controller;
 
 import com.auction.client.model.Auction;
 import com.auction.client.model.AuctionStatus;
+import com.auction.client.model.AutoBid;
 import com.auction.client.model.Bid;
+import com.auction.client.model.ItemCategory;
 import com.auction.client.model.UserRole;
 import com.auction.client.navigation.DisposableView;
 import com.auction.client.navigation.ViewNavigator;
 import com.auction.client.navigation.ViewTasks;
 import com.auction.client.service.AuctionClientService;
+import com.auction.client.service.AutoBidException;
 import com.auction.client.service.BidSubmissionTracker;
 import com.auction.client.service.BidSubmissionTracker.Phase;
 import com.auction.client.service.ServiceRegistry;
+import com.auction.client.service.server.ServerError;
+import com.auction.client.ui.AppFooter;
 import com.auction.client.ui.AuctionAssistantView;
 import com.auction.client.ui.AuctionBidHistoryView;
 import com.auction.client.ui.Icons;
@@ -22,14 +27,16 @@ import com.auction.client.util.FormatUtil;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.fxml.FXML;
 import javafx.scene.chart.LineChart;
 import javafx.scene.chart.NumberAxis;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
@@ -38,6 +45,7 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
@@ -62,7 +70,7 @@ public class AuctionRoomController implements DisposableView {
     return auctionReady && !refreshing;
   }
 
-  private final java.util.Set<String> notifiedBids = new java.util.HashSet<>();
+  private final Set<String> notifiedBids = new HashSet<>();
 
   @FXML private Label lblItemName;
   @FXML private Label lblBrandName;
@@ -121,7 +129,7 @@ public class AuctionRoomController implements DisposableView {
   private AuctionBidHistoryView historyView;
   private Consumer<Bid> realtimeBidConsumer;
   private Timeline countdownTimer;
-  private com.auction.client.model.AutoBid myAutoBid;
+  private AutoBid myAutoBid;
   private boolean autoBusy;
   private final Consumer<String> serverChanges =
       type ->
@@ -144,7 +152,7 @@ public class AuctionRoomController implements DisposableView {
   public void initialize() {
     lblBrandName.setText(AppInfo.NAME);
     SmoothScroll.apply(detailScroll, 3.0);
-    com.auction.client.ui.AppFooter.install(detailScroll, pageContent);
+    AppFooter.install(detailScroll, pageContent);
     tasks.dispatch(detailScroll::requestFocus);
     auctionService.addChangeListener(serverChanges);
     historyView =
@@ -175,7 +183,7 @@ public class AuctionRoomController implements DisposableView {
 
   /** Nạp dữ liệu phiên đấu giá vào màn hình. */
   public void setAuction(Auction auction) {
-    java.util.Objects.requireNonNull(auction, "auction");
+    Objects.requireNonNull(auction, "auction");
     beginAuction(auction.getId(), auction);
   }
 
@@ -193,7 +201,7 @@ public class AuctionRoomController implements DisposableView {
     imageTasks.close();
     tasks = new ViewTasks();
     imageTasks = ViewTasks.images();
-    requestedAuctionId = java.util.Objects.requireNonNull(id);
+    requestedAuctionId = Objects.requireNonNull(id);
     bindAssistant();
     var user = auctionService.getCurrentUser();
     bidKey = new BidSubmissionTracker.Key(user == null ? "" : user.getUsername(), id);
@@ -332,7 +340,7 @@ public class AuctionRoomController implements DisposableView {
               ? "Đang cập nhật auto-bid; vui lòng chờ phản hồi."
               : "Đang gửi lệnh đặt giá; vui lòng chờ phản hồi.";
       case AWAITING_REFRESH ->
-          "Đã nhận phản hồi đặt giá; cần tải lại dữ liệu sau phản hồi trước khi đặt" + " tiếp.";
+          "Đã nhận phản hồi đặt giá; cần tải lại dữ liệu sau phản hồi trước khi đặt tiếp.";
       case UNKNOWN ->
           "Kết quả lượt đặt giá trước chưa xác định. Tải lại chỉ cập nhật lịch sử, không"
               + " chứng minh lệnh đã hoàn tất. Bấm Tải lại để đối soát với máy chủ trước"
@@ -353,8 +361,8 @@ public class AuctionRoomController implements DisposableView {
   }
 
   private void setProductImageIcon(String category) {
-    String iconName = com.auction.client.model.ItemCategory.from(category).getIcon();
-    javafx.scene.layout.Region icon = Icons.icon(iconName, 72);
+    String iconName = ItemCategory.from(category).getIcon();
+    Region icon = Icons.icon(iconName, 72);
     icon.getStyleClass().add("icon-primary");
     lblProductImageIcon.setGraphic(icon);
     lblProductImageIcon.setContentDisplay(ContentDisplay.TOP);
@@ -533,7 +541,7 @@ public class AuctionRoomController implements DisposableView {
   private void applyBidNotification(Bid bid) {
     if (disposed
         || bid == null
-        || !java.util.Objects.equals(requestedAuctionId, bid.getAuctionId())) {
+        || !Objects.equals(requestedAuctionId, bid.getAuctionId())) {
       return;
     }
     if (bid.getId() != null && !notifiedBids.add(bid.getId())) {
@@ -611,7 +619,7 @@ public class AuctionRoomController implements DisposableView {
               // đang gửi.
               try {
                 var result =
-                    java.util.Objects.requireNonNull(
+                    Objects.requireNonNull(
                         auctionService.placeBid(id, bidAmount), "Thiếu phản hồi đặt giá");
                 submissions.answered(ticket);
                 return result;
@@ -766,11 +774,9 @@ public class AuctionRoomController implements DisposableView {
                   autoService.registerAutoBid(id, maxValue, stepValue);
                 }
                 submissions.answered(ticket);
-                return null;
               } catch (RuntimeException error) {
                 // AutoBidException chỉ mô tả từ chối cấu hình trước khi ghi.
-                if (error instanceof com.auction.client.service.server.ServerError
-                    || error instanceof com.auction.client.service.AutoBidException) {
+                if (error instanceof ServerError || error instanceof AutoBidException) {
                   submissions.answered(ticket);
                 } else {
                   submissions.uncertain(ticket);
@@ -778,7 +784,7 @@ public class AuctionRoomController implements DisposableView {
                 throw error;
               }
             },
-            ignored -> {
+            () -> {
               autoBusy = false;
               refreshAutoBid();
               refreshAvailable();
@@ -862,10 +868,7 @@ public class AuctionRoomController implements DisposableView {
   }
 
   private void showDialog(String message) {
-    Alert alert = new Alert(Alert.AlertType.ERROR, message);
-    ViewNavigator.prepareDialog(alert);
-    alert.setHeaderText("Không thể chuyển màn hình");
-    alert.showAndWait();
+    ViewNavigator.showErrorAndWait(null, "Không thể chuyển màn hình", message);
   }
 
   private void showAlert(String message, boolean isError) {

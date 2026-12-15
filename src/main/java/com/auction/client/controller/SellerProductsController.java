@@ -2,7 +2,9 @@ package com.auction.client.controller;
 
 import com.auction.client.model.Auction;
 import com.auction.client.model.AuctionStatus;
+import com.auction.client.model.Bid;
 import com.auction.client.model.Item;
+import com.auction.client.model.ItemCategory;
 import com.auction.client.model.User;
 import com.auction.client.model.UserRole;
 import com.auction.client.navigation.DisposableView;
@@ -10,13 +12,15 @@ import com.auction.client.navigation.ViewNavigator;
 import com.auction.client.navigation.ViewTasks;
 import com.auction.client.service.ProductService;
 import com.auction.client.service.ServiceRegistry;
+import com.auction.client.ui.Icons;
 import com.auction.client.ui.ProductImages;
 import com.auction.client.ui.SellerProductFormView;
 import com.auction.client.util.FormatUtil;
 import java.io.IOException;
-import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -26,9 +30,8 @@ import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
-import javafx.scene.control.Alert;
+import javafx.geometry.Pos;
 import javafx.scene.control.Button;
-import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressIndicator;
@@ -40,6 +43,7 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 /** Điều khiển trang quản lý sản phẩm của người bán. */
@@ -93,8 +97,7 @@ public class SellerProductsController implements DisposableView {
   private final ProductService service = ServiceRegistry.getProductService();
   private final ObservableList<Auction> rows = FXCollections.observableArrayList();
   private final Map<String, String> images = new HashMap<>();
-  private final java.util.List<ViewTasks> imageScopes = new java.util.ArrayList<>();
-  private final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+  private final List<ViewTasks> imageScopes = new ArrayList<>();
   private User currentUser;
 
   /** Khởi tạo bảng và tải sản phẩm người bán. */
@@ -118,8 +121,8 @@ public class SellerProductsController implements DisposableView {
     }
     status.getSelectionModel().selectFirst();
     category.getItems().add("Tất cả loại");
-    for (var c : com.auction.client.model.ItemCategory.values()) {
-      category.getItems().add(c.getLabel());
+    for (ItemCategory itemCategory : ItemCategory.values()) {
+      category.getItems().add(itemCategory.getLabel());
     }
     category.getSelectionModel().selectFirst();
 
@@ -150,10 +153,8 @@ public class SellerProductsController implements DisposableView {
                 }
                 if (getTableRow().getItem() != null) {
                   var icon =
-                      com.auction.client.ui.Icons.icon(
-                          com.auction.client.model.ItemCategory.from(
-                                  getTableRow().getItem().getItemCategory())
-                              .getIcon(),
+                      Icons.icon(
+                          ItemCategory.from(getTableRow().getItem().getItemCategory()).getIcon(),
                           24);
                   icon.getStyleClass().add("icon-muted");
                   setGraphic(icon);
@@ -170,7 +171,7 @@ public class SellerProductsController implements DisposableView {
                     error -> {
                       /* Giữ icon; lỗi/hàng đợi đầy không khóa bảng. */
                     });
-                setAlignment(javafx.geometry.Pos.CENTER);
+                setAlignment(Pos.CENTER);
               }
             });
     column(nameColumn, Auction::getItemName);
@@ -178,8 +179,8 @@ public class SellerProductsController implements DisposableView {
     column(startingPrice, a -> FormatUtil.formatCurrency(a.getStartingPrice()));
     column(currentPrice, a -> FormatUtil.formatCurrency(a.getCurrentPrice()));
     column(state, a -> a.getStatus().getDescription());
-    column(startColumn, a -> a.getStartTime().format(formatter));
-    column(endColumn, a -> a.getEndTime().format(formatter));
+    column(startColumn, a -> a.getStartTime().format(FormatUtil.DATE_TIME_FORMAT));
+    column(endColumn, a -> a.getEndTime().format(FormatUtil.DATE_TIME_FORMAT));
     actions.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getId()));
     actions.setCellFactory(
         c ->
@@ -196,7 +197,7 @@ public class SellerProductsController implements DisposableView {
                 Button edit = new Button("Sửa");
                 Button delete = new Button("Xóa");
                 for (Button button : List.of(detail, edit, delete)) {
-                  button.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+                  button.setMinWidth(Region.USE_PREF_SIZE);
                 }
                 boolean locked = a.getTotalBids() > 0 || a.getStatus() != AuctionStatus.OPEN;
                 edit.setDisable(locked);
@@ -207,20 +208,10 @@ public class SellerProductsController implements DisposableView {
                 edit.setOnAction(e -> form(a));
                 delete.setOnAction(
                     e -> {
-                      Alert confirm =
-                          new Alert(
-                              Alert.AlertType.CONFIRMATION,
-                              "Xóa sản phẩm " + a.getItemName() + "?",
-                              ButtonType.OK,
-                              ButtonType.CANCEL);
-                      ViewNavigator.prepareDialog(confirm);
-                      if (confirm.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
+                      if (ViewNavigator.confirm("Xóa sản phẩm " + a.getItemName() + "?")) {
                         run(
-                            () -> {
-                              service.deleteProduct(currentUser.getUsername(), id);
-                              return null;
-                            },
-                            ignored -> load());
+                            () -> service.deleteProduct(currentUser.getUsername(), id),
+                            SellerProductsController.this::load);
                       }
                     });
                 setGraphic(new HBox(5, detail, edit, delete));
@@ -237,15 +228,19 @@ public class SellerProductsController implements DisposableView {
   }
 
   private void filter() {
-    String q = search.getText().trim().toLowerCase();
+    String query = search.getText().trim().toLowerCase(Locale.ROOT);
+    boolean filterByStatus = status.getSelectionModel().getSelectedIndex() > 0;
+    String selectedStatus = status.getValue();
+    boolean filterByCategory = category.getSelectionModel().getSelectedIndex() > 0;
+    String selectedCategory = category.getValue();
     table.setItems(
         rows.filtered(
-            a ->
-                a.getItemName().toLowerCase().contains(q)
-                    && (status.getSelectionModel().getSelectedIndex() <= 0
-                        || a.getStatus().getDescription().equals(status.getValue()))
-                    && (category.getSelectionModel().getSelectedIndex() <= 0
-                        || a.getItemCategory().equals(category.getValue()))));
+            auction ->
+                auction.getItemName().toLowerCase(Locale.ROOT).contains(query)
+                    && (!filterByStatus
+                        || auction.getStatus().getDescription().equals(selectedStatus))
+                    && (!filterByCategory
+                        || auction.getItemCategory().equals(selectedCategory))));
   }
 
   private record Products(List<Auction> rows, Map<String, String> paths) {}
@@ -298,6 +293,15 @@ public class SellerProductsController implements DisposableView {
         });
   }
 
+  private void run(Runnable work, Runnable success) {
+    run(
+        () -> {
+          work.run();
+          return null;
+        },
+        ignored -> success.run());
+  }
+
   private void showBusy(boolean busy) {
     operationBusy = busy;
     progress.setVisible(busy);
@@ -318,20 +322,25 @@ public class SellerProductsController implements DisposableView {
     run(
         () -> service.getBidHistory(auction.getId()),
         history -> {
-          String bids =
-              history.isEmpty()
-                  ? "Chưa có dữ liệu"
-                  : history.stream()
-                      .map(Object::toString)
-                      .collect(java.util.stream.Collectors.joining("\n"));
-          Alert alert =
-              new Alert(
-                  Alert.AlertType.INFORMATION,
-                  auction.getItem().getDescription() + "\n\nLịch sử đặt giá:\n" + bids);
-          alert.setHeaderText(auction.getItemName());
-          ViewNavigator.prepareDialog(alert);
-          alert.show();
+          String bids = formatBidHistory(history);
+          ViewNavigator.showInfo(
+              auction.getItemName(),
+              auction.getItem().getDescription() + "\n\nLịch sử đặt giá:\n" + bids);
         });
+  }
+
+  private String formatBidHistory(List<Bid> history) {
+    if (history.isEmpty()) {
+      return "Chưa có dữ liệu";
+    }
+    StringBuilder lines = new StringBuilder();
+    for (int i = 0; i < history.size(); i++) {
+      if (i > 0) {
+        lines.append('\n');
+      }
+      lines.append(history.get(i));
+    }
+    return lines.toString();
   }
 
   private void form(Auction original) {
@@ -355,7 +364,7 @@ public class SellerProductsController implements DisposableView {
               draft -> saveProduct(original, draft),
               this::closeForm);
       editorHost.setCenter(activeForm);
-      BorderPane.setAlignment(activeForm, javafx.geometry.Pos.TOP_CENTER);
+      BorderPane.setAlignment(activeForm, Pos.TOP_CENTER);
       editorHost.setVisible(true);
       editorHost.setManaged(true);
       listPane.setVisible(false);
@@ -397,9 +406,8 @@ public class SellerProductsController implements DisposableView {
             imagePath = null;
           }
           service.saveProduct(auction, imagePath, draft.schedule().startNow(), original != null);
-          return null;
         },
-        ignored -> {
+        () -> {
           closeForm();
           load();
         });

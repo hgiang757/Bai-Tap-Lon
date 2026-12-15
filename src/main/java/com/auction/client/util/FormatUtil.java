@@ -2,25 +2,26 @@ package com.auction.client.util;
 
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
-import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
 /** Tiện ích định dạng dữ liệu hiển thị chuẩn tiếng Việt. */
 public final class FormatUtil {
+  public static final DateTimeFormatter DATE_TIME_FORMAT =
+      DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
+  private static final Locale VI_VN = Locale.of("vi", "VN");
   private static final DecimalFormat CURRENCY_FORMAT;
   private static final DecimalFormat COMPACT_FORMAT;
   private static final Pattern VND_INPUT =
       Pattern.compile("[0-9]+|[0-9]{1,3}([., ])[0-9]{3}(?:\\1[0-9]{3})*");
   private static final DateTimeFormatter CHART_TIME_FORMAT =
-      DateTimeFormatter.ofPattern("HH:mm", new Locale("vi", "VN"));
+      DateTimeFormatter.ofPattern("HH:mm", VI_VN);
 
   static {
-    DecimalFormatSymbols symbols = new DecimalFormatSymbols(new Locale("vi", "VN"));
+    DecimalFormatSymbols symbols = new DecimalFormatSymbols(VI_VN);
     symbols.setGroupingSeparator('.');
     CURRENCY_FORMAT = new DecimalFormat("#,##0", symbols);
     COMPACT_FORMAT = new DecimalFormat("0.#", symbols);
@@ -61,13 +62,6 @@ public final class FormatUtil {
       return COMPACT_FORMAT.format(amount / 1_000_000) + " tr";
     }
     return CURRENCY_FORMAT.format(amount);
-  }
-
-  /** Formats a timestamp as a chart time label. */
-  public static String formatChartTime(double epochMillis) {
-    return Instant.ofEpochMilli((long) epochMillis)
-        .atZone(ZoneId.systemDefault())
-        .format(CHART_TIME_FORMAT);
   }
 
   /** Formats a timestamp as a chart time label. */

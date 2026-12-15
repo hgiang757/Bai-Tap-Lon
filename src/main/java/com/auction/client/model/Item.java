@@ -1,22 +1,15 @@
 package com.auction.client.model;
 
-import java.io.Serializable;
-import java.time.LocalDateTime;
+import com.auction.client.util.FormatUtil;
 
 /** Entity đại diện cho sản phẩm được đưa lên sàn đấu giá. */
-public class Item implements Serializable {
-  private static final long serialVersionUID = 1L;
-
-  private String id;
+public class Item {
+  private final String id;
   private String name;
   private String description;
-  private String category;
-  private double startingPrice;
-  private String sellerUsername;
-  private LocalDateTime createdAt;
-
-  /** Creates a client item data object for mapping or display. */
-  public Item() {}
+  private final String category;
+  private final double startingPrice;
+  private final String sellerUsername;
 
   /** Creates a client item data object for mapping or display. */
   public Item(
@@ -32,16 +25,10 @@ public class Item implements Serializable {
     this.category = category;
     this.startingPrice = startingPrice;
     this.sellerUsername = sellerUsername;
-    this.createdAt = LocalDateTime.now();
   }
 
-  // Getters and Setters
   public String getId() {
     return id;
-  }
-
-  public void setId(String id) {
-    this.id = id;
   }
 
   public String getName() {
@@ -64,40 +51,16 @@ public class Item implements Serializable {
     return ItemCategory.from(category).getLabel();
   }
 
-  public void setCategory(String category) {
-    this.category = category;
-  }
-
   public double getStartingPrice() {
     return startingPrice;
-  }
-
-  public void setStartingPrice(double startingPrice) {
-    this.startingPrice = startingPrice;
   }
 
   public String getSellerUsername() {
     return sellerUsername;
   }
 
-  public void setSellerUsername(String sellerUsername) {
-    this.sellerUsername = sellerUsername;
-  }
-
-  public LocalDateTime getCreatedAt() {
-    return createdAt;
-  }
-
-  public void setCreatedAt(LocalDateTime createdAt) {
-    this.createdAt = createdAt;
-  }
-
   @Override
   public String toString() {
-    return name
-        + " ("
-        + category
-        + ") - "
-        + com.auction.client.util.FormatUtil.formatCurrency(startingPrice);
+    return name + " (" + getCategory() + ") - " + FormatUtil.formatCurrency(startingPrice);
   }
 }

@@ -3,12 +3,14 @@ package com.auction.client.ui;
 import com.auction.client.model.Auction;
 import com.auction.client.model.ItemCategory;
 import com.auction.client.util.FormatUtil;
+import com.auction.client.util.Validators;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.css.PseudoClass;
 import javafx.fxml.FXML;
@@ -151,7 +153,7 @@ public final class SellerProductFormView extends VBox implements AutoCloseable {
           }
         });
     refresh();
-    javafx.application.Platform.runLater(
+    Platform.runLater(
         () -> {
           if (!isClosed() && getScene() != null) {
             name.requestFocus();
@@ -242,7 +244,7 @@ public final class SellerProductFormView extends VBox implements AutoCloseable {
     int decimalPoint = digits.indexOf('.');
     try {
       long value = Long.parseLong(digits, 0, decimalPoint < 0 ? digits.length() : decimalPoint, 10);
-      return value > 0 && value <= 9_000_000_000_000L ? value : null;
+      return value > 0 && value <= Validators.MAX_MONEY ? value : null;
     } catch (NumberFormatException error) {
       return null;
     }

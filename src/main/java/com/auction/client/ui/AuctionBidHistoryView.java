@@ -1,10 +1,10 @@
 package com.auction.client.ui;
 
 import com.auction.client.model.Bid;
+import com.auction.client.util.AuctionTime;
 import com.auction.client.util.FormatUtil;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,7 +22,6 @@ import javafx.util.StringConverter;
 /** Renders one authoritative history into a price curve and a newest-first bid list on FX. */
 public final class AuctionBidHistoryView {
   private static final int MAX_CHART_POINTS = 30;
-  private static final ZoneId AUCTION_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
   private static final DateTimeFormatter WITH_SECONDS = DateTimeFormatter.ofPattern("HH:mm:ss");
   private static final DateTimeFormatter WITH_DATE = DateTimeFormatter.ofPattern("dd/MM HH:mm");
   private static final DateTimeFormatter WITH_DATE_SECONDS =
@@ -133,8 +132,11 @@ public final class AuctionBidHistoryView {
     List<Bid> chronologicalBids = new ArrayList<>(bids);
     chronologicalBids.sort(Comparator.comparing(bid -> bid.getTimestamp() == null
         ? now : bid.getTimestamp()));
-    lvRecentBids.getItems().setAll(chronologicalBids.reversed().stream()
-        .map(this::formatBid).toList());
+    List<String> formattedBids = new ArrayList<>(chronologicalBids.size());
+    for (int i = chronologicalBids.size() - 1; i >= 0; i--) {
+      formattedBids.add(formatBid(chronologicalBids.get(i)));
+    }
+    lvRecentBids.getItems().setAll(formattedBids);
     int firstChartBid = Math.max(0, chronologicalBids.size() - MAX_CHART_POINTS);
     for (Bid bid : chronologicalBids.subList(firstChartBid, chronologicalBids.size())) {
       LocalDateTime time = bid.getTimestamp() == null ? now : bid.getTimestamp();
@@ -156,7 +158,7 @@ public final class AuctionBidHistoryView {
   private void addPricePoint(LocalDateTime time, double price, String bidder, boolean auto) {
     XYChart.Data<Number, Number> dataPoint =
         new XYChart.Data<>(
-            time.atZone(AUCTION_ZONE).toInstant().toEpochMilli(),
+            time.atZone(AuctionTime.ZONE).toInstant().toEpochMilli(),
             price,
             time);
     priceSeries.getData().add(dataPoint);
@@ -222,6 +224,6 @@ public final class AuctionBidHistoryView {
   }
 
   private static LocalDateTime chartTime(long millis) {
-    return LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), AUCTION_ZONE);
+    return LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), AuctionTime.ZONE);
   }
 }

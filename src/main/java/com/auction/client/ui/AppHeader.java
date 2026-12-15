@@ -3,19 +3,25 @@ package com.auction.client.ui;
 import com.auction.client.navigation.ViewNavigator;
 import com.auction.client.navigation.ViewTasks;
 import com.auction.client.service.ServiceRegistry;
+import com.auction.client.util.FormatUtil;
+import java.io.IOException;
+import java.util.function.Consumer;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
 
 /** Thanh điều hướng dùng chung, cập nhật tài khoản mỗi khi được hiển thị. */
 public final class AppHeader extends HBox {
-  private javafx.scene.Node account;
+  private Node account;
   private ViewTasks tasks;
   private boolean readingBalance;
   private boolean readAgain;
   private Runnable balanceRefresh = () -> {};
-  private final javafx.scene.control.Label connectionState =
-      new javafx.scene.control.Label(ServiceRegistry.modeLabel());
-  private final java.util.function.Consumer<String> serverChanges =
+  private final Label connectionState = new Label(ServiceRegistry.modeLabel());
+  private final Consumer<String> serverChanges =
       type -> {
         if (tasks != null) {
           tasks.dispatch(
@@ -52,9 +58,9 @@ public final class AppHeader extends HBox {
   }
 
   private void refreshAccount() {
-    for (javafx.scene.Node child : getChildren()) {
+    for (Node child : getChildren()) {
       if (child instanceof Button button) {
-        button.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+        button.setMinWidth(Region.USE_PREF_SIZE);
       }
     }
     if (account != null) {
@@ -62,23 +68,23 @@ public final class AppHeader extends HBox {
     }
     if (ServiceRegistry.getService().getCurrentUser() != null) {
       UserMenu menu = new UserMenu();
-      menu.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+      menu.setMinWidth(Region.USE_PREF_SIZE);
       if (ViewNavigator.Route.DASHBOARD.getPath().equals(path)
-          || "/com/auction/client/views/auction-room-view.fxml".equals(path)) {
+          || ViewNavigator.AUCTION_ROOM_PATH.equals(path)) {
         Button balance = new Button("Ví: …");
         balance.visibleProperty().bind(widthProperty().greaterThanOrEqualTo(900));
         balance.managedProperty().bind(balance.visibleProperty());
-        balance.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+        balance.setMinWidth(Region.USE_PREF_SIZE);
         balance.setOnAction(
             e -> {
               try {
                 ViewNavigator.navigate(ViewNavigator.Route.WALLET);
-              } catch (java.io.IOException ex) {
+              } catch (IOException ex) {
                 throw new IllegalStateException(ex);
               }
             });
         HBox group = new HBox(8, connectionState, balance, menu);
-        group.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
+        group.setAlignment(Pos.CENTER_RIGHT);
         account = group;
         Runnable update =
             () -> {
@@ -96,8 +102,7 @@ public final class AppHeader extends HBox {
                   () -> ServiceRegistry.getWalletService().getAvailable(user.getUsername()),
                   value -> {
                     readingBalance = false;
-                    balance.setText(
-                        "Ví: " + com.auction.client.util.FormatUtil.formatCurrency(value));
+                    balance.setText("Ví: " + FormatUtil.formatCurrency(value));
                     if (readAgain) {
                       readAgain = false;
                       balanceRefresh.run();
@@ -116,19 +121,14 @@ public final class AppHeader extends HBox {
       }
     } else {
       Button login = new Button("Đăng nhập");
-      login.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+      login.setMinWidth(Region.USE_PREF_SIZE);
       login.getStyleClass().add("btn-primary");
       login.setOnAction(
           e -> {
             try {
               ViewNavigator.navigate(ViewNavigator.Route.AUTH);
-            } catch (java.io.IOException ex) {
-              javafx.scene.control.Alert alert =
-                  new javafx.scene.control.Alert(
-                      javafx.scene.control.Alert.AlertType.ERROR,
-                      "Không thể mở màn hình đăng nhập.");
-              ViewNavigator.prepareDialog(alert);
-              alert.show();
+            } catch (IOException ex) {
+              ViewNavigator.showError(null, "Không thể mở màn hình đăng nhập.");
             }
           });
       account = login;

@@ -10,8 +10,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javafx.fxml.FXML;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
@@ -21,6 +22,7 @@ import javafx.scene.layout.VBox;
 
 /** Displays contact information and handles navigation from the contact view. */
 public class ContactController {
+  private static final Logger LOGGER = Logger.getLogger(ContactController.class.getName());
   @FXML private ScrollPane contactScroll;
   @FXML private VBox pageContent;
 
@@ -96,11 +98,8 @@ public class ContactController {
   }
 
   private void showNavigationError(IOException exception) {
-    exception.printStackTrace();
-    Alert alert = new Alert(Alert.AlertType.ERROR, "Không thể quay lại màn hình trước đó.");
-    ViewNavigator.prepareDialog(alert);
-    alert.setHeaderText("Lỗi điều hướng");
-    alert.show();
+    LOGGER.log(Level.WARNING, "Không thể quay lại màn hình trước đó.", exception);
+    ViewNavigator.showError("Lỗi điều hướng", "Không thể quay lại màn hình trước đó.");
   }
 
   private record TeamMember(String name, String email) {}

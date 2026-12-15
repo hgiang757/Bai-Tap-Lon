@@ -7,11 +7,13 @@ import com.auction.client.navigation.ViewTasks;
 import com.auction.client.service.AuctionClientService;
 import com.auction.client.service.ServiceRegistry;
 import java.io.IOException;
+import java.util.Locale;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.OverrunStyle;
@@ -24,6 +26,7 @@ import javafx.scene.layout.VBox;
 
 /** Toggles an account menu inside the main scene, without a separate popup window. */
 public final class UserMenu extends HBox {
+  private static final Logger LOGGER = Logger.getLogger(UserMenu.class.getName());
   private static UserMenu activeMenu;
 
   private final AuctionClientService service = ServiceRegistry.getService();
@@ -37,7 +40,8 @@ public final class UserMenu extends HBox {
     setAlignment(Pos.CENTER);
     User user = service.getCurrentUser();
     String displayName = user == null ? "Tài khoản" : safeName(user);
-    String initial = displayName.isEmpty() ? "V" : displayName.substring(0, 1).toUpperCase();
+    String initial =
+        displayName.isEmpty() ? "V" : displayName.substring(0, 1).toUpperCase(Locale.ROOT);
 
     Label avatar = new Label(initial);
     avatar.getStyleClass().add("user-menu-avatar");
@@ -215,11 +219,8 @@ public final class UserMenu extends HBox {
     var tasks = new ViewTasks();
     tasks.submit(
         "logout",
+        service::logout,
         () -> {
-          service.logout();
-          return null;
-        },
-        ignored -> {
           tasks.close();
           ViewNavigator.clearHistory();
           try {
@@ -238,11 +239,8 @@ public final class UserMenu extends HBox {
   }
 
   private void showNavigationError(IOException exception) {
-    exception.printStackTrace();
-    Alert alert = new Alert(Alert.AlertType.ERROR, "Không thể chuyển màn hình. Vui lòng thử lại.");
-    ViewNavigator.prepareDialog(alert);
-    alert.setHeaderText("Lỗi giao diện");
-    alert.show();
+    LOGGER.log(Level.WARNING, "Không thể chuyển màn hình.", exception);
+    ViewNavigator.showError("Lỗi giao diện", "Không thể chuyển màn hình. Vui lòng thử lại.");
   }
 
   private String safeName(User user) {

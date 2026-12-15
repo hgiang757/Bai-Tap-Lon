@@ -7,6 +7,7 @@ import com.auction.client.model.Item;
 import com.auction.client.model.User;
 import com.auction.client.model.UserRole;
 import com.auction.shared.AssistantChat.Reply;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -74,8 +75,8 @@ public interface AuctionClientService {
   }
 
   /** Returns the service clock used to display and validate auction times. */
-  default java.time.LocalDateTime serverNow() {
-    return java.time.LocalDateTime.now();
+  default LocalDateTime serverNow() {
+    return LocalDateTime.now();
   }
 
   /** Reads an auction together with its accepted bid history. */

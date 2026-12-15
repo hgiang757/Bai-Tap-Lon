@@ -6,15 +6,11 @@ import com.auction.client.model.Bid;
 public class BidResult {
   private final boolean success;
   private final String message;
-  private final double updatedPrice;
-  private final Bid newBid;
 
   /** Stores the bid outcome, message and optional accepted bid. */
   public BidResult(boolean success, String message, double updatedPrice, Bid newBid) {
     this.success = success;
     this.message = message;
-    this.updatedPrice = updatedPrice;
-    this.newBid = newBid;
   }
 
   /** Creates a successful bid result containing the accepted bid. */
@@ -33,13 +29,5 @@ public class BidResult {
 
   public String getMessage() {
     return message;
-  }
-
-  public double getUpdatedPrice() {
-    return updatedPrice;
-  }
-
-  public Bid getNewBid() {
-    return newBid;
   }
 }

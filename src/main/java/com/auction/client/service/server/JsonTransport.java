@@ -31,7 +31,6 @@ import java.util.logging.Logger;
 
 /** One reader per connection, correlated responses, independent ordered push dispatch. */
 public final class JsonTransport implements AutoCloseable {
-  public static final int MAX_FRAME = JsonProtocol.MAX_FRAME;
   private static final Logger LOGGER = Logger.getLogger(JsonTransport.class.getName());
   private final String host;
   private final int port;
@@ -197,7 +196,7 @@ public final class JsonTransport implements AutoCloseable {
                 try {
                   events.accept(value);
                 } catch (RuntimeException e) {
-                  System.err.println("Push: " + e.getMessage());
+                  LOGGER.log(Level.WARNING, "Lỗi xử lý sự kiện đẩy từ máy chủ.", e);
                 }
               });
         } else {
