@@ -8,6 +8,7 @@ import com.auction.client.navigation.ViewNavigator;
 import com.auction.client.navigation.ViewTasks;
 import com.auction.client.service.AuctionClientService;
 import com.auction.client.service.ServiceRegistry;
+import com.auction.client.ui.AppFooter;
 import com.auction.client.ui.Icons;
 import com.auction.client.ui.ProductImages;
 import com.auction.client.ui.RoundedClip;
@@ -18,24 +19,31 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Locale;
+import java.util.function.Consumer;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.beans.binding.Bindings;
+import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.geometry.Rectangle2D;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
@@ -46,8 +54,7 @@ public class HomeController implements DisposableView {
   private final ViewTasks imageTasks = ViewTasks.images();
   private boolean loading;
   private boolean loadAgain;
-  private final java.util.function.Consumer<String> serverChanges =
-      type -> tasks.dispatch(this::loadAuctions);
+  private final Consumer<String> serverChanges = type -> tasks.dispatch(this::loadAuctions);
   private boolean loadFailed;
   private long cardsVersion;
 
@@ -140,9 +147,10 @@ public class HomeController implements DisposableView {
 
   private void configureVisuals() {
     SmoothScroll.apply(dashboardScroll, 3.0);
-    com.auction.client.ui.AppFooter.install(dashboardScroll, pageContent);
+    AppFooter.install(dashboardScroll, pageContent);
     auctionGrid.prefWrapLengthProperty().bind(auctionGrid.widthProperty());
     upcomingGrid.prefWrapLengthProperty().bind(upcomingGrid.widthProperty());
+    finishedGrid.prefWrapLengthProperty().bind(finishedGrid.widthProperty());
     setIcon(lblLogoIcon, "trophy", 22, "icon-primary");
     lblBrandName.setText(AppInfo.NAME);
     setIcon(lblSearchIcon, "search", 16, "icon-muted");
@@ -152,7 +160,7 @@ public class HomeController implements DisposableView {
     Region icon = Icons.icon(name, size);
     icon.getStyleClass().add(colorClass);
     label.setGraphic(icon);
-    label.setContentDisplay(javafx.scene.control.ContentDisplay.LEFT);
+    label.setContentDisplay(ContentDisplay.LEFT);
     label.setGraphicTextGap(8);
   }
 
@@ -181,7 +189,7 @@ public class HomeController implements DisposableView {
         loaded -> {
           loading = false;
           // Mỗi ID phiên chỉ có một card, kể cả khi nguồn dữ liệu trả lặp.
-          var unique = new java.util.LinkedHashMap<String, Auction>();
+          var unique = new LinkedHashMap<String, Auction>();
           if (loaded != null) {
             for (Auction auction : loaded) {
               unique.putIfAbsent(auction.getId(), auction);
@@ -209,27 +217,28 @@ public class HomeController implements DisposableView {
     imageTasks.cancelAll();
     String search =
         txtSearch.getText() != null
-            ? txtSearch.getText().toLowerCase(java.util.Locale.ROOT).trim()
+            ? txtSearch.getText().toLowerCase(Locale.ROOT).trim()
             : "";
+    boolean filterByCategory = !"all".equals(activeCategory);
+    ItemCategory selectedCategory = filterByCategory ? ItemCategory.from(activeCategory) : null;
+    boolean filterByStatus = homeStatus.getSelectionModel().getSelectedIndex() > 0;
+    String selectedStatus = homeStatus.getValue();
 
-    final List<Auction> matching =
-        allAuctions.stream()
-            .filter(
-                a -> {
-                  boolean categoryMatch =
-                      "all".equals(activeCategory)
-                          || ItemCategory.from(a.getItemCategory())
-                              == ItemCategory.from(activeCategory);
-                  boolean searchMatch =
-                      search.isEmpty()
-                          || a.getItemName().toLowerCase(java.util.Locale.ROOT).contains(search)
-                          || a.getItemCategory().toLowerCase(java.util.Locale.ROOT).contains(search)
-                          || a.getSellerUsername()
-                              .toLowerCase(java.util.Locale.ROOT)
-                              .contains(search);
-                  return categoryMatch && searchMatch;
-                })
-            .collect(Collectors.toList());
+    List<Auction> filtered = new ArrayList<>();
+    for (Auction auction : allAuctions) {
+      boolean categoryMatch =
+          !filterByCategory || ItemCategory.from(auction.getItemCategory()) == selectedCategory;
+      boolean searchMatch =
+          search.isEmpty()
+              || auction.getItemName().toLowerCase(Locale.ROOT).contains(search)
+              || auction.getItemCategory().toLowerCase(Locale.ROOT).contains(search)
+              || auction.getSellerUsername().toLowerCase(Locale.ROOT).contains(search);
+      boolean statusMatch =
+          !filterByStatus || auction.getStatus().getDescription().equals(selectedStatus);
+      if (categoryMatch && searchMatch && statusMatch) {
+        filtered.add(auction);
+      }
+    }
 
     countdownEntries.clear();
     boolean history = historyTab.isSelected();
@@ -239,13 +248,6 @@ public class HomeController implements DisposableView {
     }
     finishedPanel.setVisible(history);
     finishedPanel.setManaged(history);
-    List<Auction> filtered =
-        matching.stream()
-            .filter(
-                a ->
-                    homeStatus.getSelectionModel().getSelectedIndex() <= 0
-                        || a.getStatus().getDescription().equals(homeStatus.getValue()))
-            .toList();
     renderGroup(history ? List.of() : filtered, AuctionStatus.RUNNING, auctionGrid, lblNoResults);
     renderGroup(history ? List.of() : filtered, AuctionStatus.OPEN, upcomingGrid, lblUpcomingEmpty);
     renderGroup(
@@ -269,7 +271,7 @@ public class HomeController implements DisposableView {
       empty.setText("Đang tải phiên đấu giá…");
     } else if (loadFailed) {
       empty.setText("Không thể tải phiên đấu giá. Bấm Làm mới để thử lại.");
-    } else if (allAuctions.stream().noneMatch(a -> inGroup(a, status))) {
+    } else if (!hasAuctionInGroup(status)) {
       empty.setText(
           status == AuctionStatus.RUNNING
               ? "Chưa có phiên đấu giá đang diễn ra."
@@ -283,10 +285,19 @@ public class HomeController implements DisposableView {
     empty.setManaged(!hasCards);
   }
 
-  private boolean inGroup(Auction a, AuctionStatus status) {
+  private boolean hasAuctionInGroup(AuctionStatus status) {
+    for (Auction auction : allAuctions) {
+      if (inGroup(auction, status)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private boolean inGroup(Auction auction, AuctionStatus status) {
     return status == AuctionStatus.FINISHED
-        ? a.getStatus() != AuctionStatus.RUNNING && a.getStatus() != AuctionStatus.OPEN
-        : a.getStatus() == status;
+        ? auction.getStatus() != AuctionStatus.RUNNING && auction.getStatus() != AuctionStatus.OPEN
+        : auction.getStatus() == status;
   }
 
   private VBox buildAuctionCard(Auction auction, FlowPane grid) {
@@ -321,7 +332,7 @@ public class HomeController implements DisposableView {
     Label imgLabel = new Label();
     setIcon(imgLabel, getCategoryIconName(auction.getItemCategory()), 64, "icon-on-panel");
     imgBox.getChildren().add(imgLabel);
-    imgBox.setAlignment(javafx.geometry.Pos.CENTER);
+    imgBox.setAlignment(Pos.CENTER);
     long version = cardsVersion;
     imageTasks.submit(
         "image-" + auction.getId(),
@@ -382,8 +393,8 @@ public class HomeController implements DisposableView {
     lblName.getStyleClass().add("auction-card-title");
     lblName.getStyleClass().add("t-h3");
     lblName.setWrapText(true);
-    lblName.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
-    lblName.setTooltip(new javafx.scene.control.Tooltip(auction.getItemName()));
+    lblName.setMinHeight(Region.USE_PREF_SIZE);
+    lblName.setTooltip(new Tooltip(auction.getItemName()));
 
     // Giá hiện tại
     Label lblPrice = new Label(FormatUtil.formatCurrency(auction.getCurrentPrice()));
@@ -391,7 +402,7 @@ public class HomeController implements DisposableView {
     lblPrice.getStyleClass().add("t-h3");
     lblPrice.setWrapText(true);
     lblPrice.setMinHeight(Region.USE_PREF_SIZE);
-    lblPrice.setTooltip(new javafx.scene.control.Tooltip(lblPrice.getText()));
+    lblPrice.setTooltip(new Tooltip(lblPrice.getText()));
 
     // Nút đặt giá
     Button btnBid = new Button("Xem chi tiết");
@@ -402,7 +413,7 @@ public class HomeController implements DisposableView {
 
     // HBox top: badge + countdown
     FlowPane topRow = new FlowPane(6.0, 6.0);
-    topRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+    topRow.setAlignment(Pos.CENTER_LEFT);
     topRow.getStyleClass().add("auction-card-meta");
     topRow.getChildren().add(statusBadge);
     if (active) {
@@ -410,8 +421,8 @@ public class HomeController implements DisposableView {
     }
 
     Region flexibleSpace = new Region();
-    VBox.setVgrow(flexibleSpace, javafx.scene.layout.Priority.ALWAYS);
-    VBox.setMargin(btnBid, new javafx.geometry.Insets(12, 16, 0, 16));
+    VBox.setVgrow(flexibleSpace, Priority.ALWAYS);
+    VBox.setMargin(btnBid, new Insets(12, 16, 0, 16));
     card.getChildren().addAll(imgBox, topRow, lblName, lblPrice, flexibleSpace, btnBid);
 
     // Click toàn card để mở detail.
@@ -443,29 +454,36 @@ public class HomeController implements DisposableView {
   private void tickCountdowns() {
     LocalDateTime now = auctionService.serverNow();
     // Chỉ tải nền khi một phiên đi qua mốc bắt đầu/kết thúc.
-    boolean boundary =
-        allAuctions.stream()
-            .anyMatch(
-                a ->
-                    a.getStatus() == AuctionStatus.OPEN
-                            && a.getStartTime() != null
-                            && !now.isBefore(a.getStartTime())
-                        || a.getStatus() == AuctionStatus.RUNNING
-                            && a.getEndTime() != null
-                            && !now.isBefore(a.getEndTime()));
-    if (boundary && !loading) {
+    if (hasCrossedTimeBoundary(now) && !loading) {
       loadAuctions();
     }
 
     for (CountdownEntry entry : countdownEntries) {
-      LocalDateTime target = countdownTarget(entry.auction);
+      LocalDateTime target = countdownTarget(entry.auction());
       if (target == null) {
         continue;
       }
-      String cd = formatCountdown(now, target, entry.auction.getStatus());
-      entry.label.setText(cd);
-      updateCountdownStyle(entry.label, now, target);
+      String cd = formatCountdown(now, target, entry.auction().getStatus());
+      entry.label().setText(cd);
+      updateCountdownStyle(entry.label(), now, target);
     }
+  }
+
+  private boolean hasCrossedTimeBoundary(LocalDateTime now) {
+    for (Auction auction : allAuctions) {
+      boolean started =
+          auction.getStatus() == AuctionStatus.OPEN
+              && auction.getStartTime() != null
+              && !now.isBefore(auction.getStartTime());
+      boolean ended =
+          auction.getStatus() == AuctionStatus.RUNNING
+              && auction.getEndTime() != null
+              && !now.isBefore(auction.getEndTime());
+      if (started || ended) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private LocalDateTime countdownTarget(Auction auction) {
@@ -508,7 +526,7 @@ public class HomeController implements DisposableView {
   /* ======= Action Handlers ======= */
 
   @FXML
-  private void handleCategoryFilter(javafx.event.ActionEvent event) {
+  private void handleCategoryFilter(ActionEvent event) {
     Button source = (Button) event.getSource();
     Object userData = source.getUserData();
     activeCategory = userData != null ? userData.toString() : "all";
@@ -527,21 +545,14 @@ public class HomeController implements DisposableView {
     try {
       AuctionRoomController controller =
           ViewNavigator.loadView(
-              "/com/auction/client/views/auction-room-view.fxml",
-              "Phòng đấu giá: " + auction.getItemName());
+              ViewNavigator.AUCTION_ROOM_PATH, "Phòng đấu giá: " + auction.getItemName());
       controller.setAuction(auction);
     } catch (IOException e) {
-      showNavigationError();
+      ViewNavigator.showErrorAndWait(
+          "Lỗi giao diện",
+          "Không thể chuyển màn hình",
+          "Vui lòng thử lại. Nếu sự cố tiếp tục, hãy khởi động lại ứng dụng.");
     }
-  }
-
-  private void showNavigationError() {
-    Alert alert = new Alert(Alert.AlertType.ERROR);
-    ViewNavigator.prepareDialog(alert);
-    alert.setTitle("Lỗi giao diện");
-    alert.setHeaderText("Không thể chuyển màn hình");
-    alert.setContentText("Vui lòng thử lại. Nếu sự cố tiếp tục, hãy khởi động lại ứng dụng.");
-    alert.showAndWait();
   }
 
   @Override
@@ -558,13 +569,5 @@ public class HomeController implements DisposableView {
   /* ======= Inner helper ======= */
 
   /** Gắn kết một Label countdown với một phiên đấu giá. */
-  private static class CountdownEntry {
-    final Auction auction;
-    final Label label;
-
-    CountdownEntry(Auction auction, Label label) {
-      this.auction = auction;
-      this.label = label;
-    }
-  }
+  private record CountdownEntry(Auction auction, Label label) {}
 }

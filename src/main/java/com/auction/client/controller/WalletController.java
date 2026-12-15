@@ -11,15 +11,17 @@ import com.auction.client.ui.AppFooter;
 import com.auction.client.ui.SmoothScroll;
 import com.auction.client.util.FormatUtil;
 import com.auction.client.util.Validators;
-import java.time.format.DateTimeFormatter;
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
+import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
-import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
@@ -137,9 +139,9 @@ public class WalletController implements DisposableView {
     typeFilter.getSelectionModel().selectFirst();
     typeFilter.valueProperty().addListener((o, a, b) -> filter());
     search.textProperty().addListener((o, a, b) -> filter());
-    table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+    table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
     table.setPlaceholder(new Label("Chưa có giao dịch nào."));
-    column("Thời gian", t -> t.timestamp().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")));
+    column("Thời gian", t -> t.timestamp().format(FormatUtil.DATE_TIME_FORMAT));
     var type = column("Loại", t -> t.type().getLabel());
     type.setCellFactory(
         c ->
@@ -173,7 +175,11 @@ public class WalletController implements DisposableView {
                 setText(empty ? null : v);
                 getStyleClass().removeAll("field-success", "field-error");
                 if (!empty && v != null) {
-                  getStyleClass().add(v.startsWith("+") ? "field-success" : "field-error");
+                  if (v.startsWith("+")) {
+                    getStyleClass().add("field-success");
+                  } else if (v.startsWith("−")) {
+                    getStyleClass().add("field-error");
+                  }
                 }
               }
             });
@@ -192,11 +198,11 @@ public class WalletController implements DisposableView {
   }
 
   private TableColumn<Transaction, String> column(
-      String name, java.util.function.Function<Transaction, String> f) {
-    TableColumn<Transaction, String> c = new TableColumn<>(name);
-    c.setCellValueFactory(v -> new SimpleStringProperty(f.apply(v.getValue())));
-    table.getColumns().add(c);
-    return c;
+      String name, Function<Transaction, String> formatter) {
+    TableColumn<Transaction, String> column = new TableColumn<>(name);
+    column.setCellValueFactory(v -> new SimpleStringProperty(formatter.apply(v.getValue())));
+    table.getColumns().add(column);
+    return column;
   }
 
   private void reload() {
@@ -215,16 +221,15 @@ public class WalletController implements DisposableView {
           loading = false;
           balance = data.balance();
           transactions = data.transactions();
-          long deposited =
-              transactions.stream()
-                  .filter(t -> t.type() == TransactionType.DEPOSIT)
-                  .mapToLong(Transaction::amount)
-                  .sum();
-          long withdrawn =
-              transactions.stream()
-                  .filter(t -> t.type() == TransactionType.WITHDRAW)
-                  .mapToLong(Transaction::amount)
-                  .sum();
+          long deposited = 0;
+          long withdrawn = 0;
+          for (Transaction transaction : transactions) {
+            if (transaction.type() == TransactionType.DEPOSIT) {
+              deposited += transaction.amount();
+            } else if (transaction.type() == TransactionType.WITHDRAW) {
+              withdrawn += transaction.amount();
+            }
+          }
           long[] numbers = {balance, data.available(), data.held(), deposited, withdrawn};
           for (int i = 0; i < numbers.length; i++) {
             values[i].setText(FormatUtil.formatCurrency(numbers[i]));
@@ -244,20 +249,21 @@ public class WalletController implements DisposableView {
   }
 
   private void filter() {
-    String q = search.getText().trim().toLowerCase(Locale.ROOT);
-    table.setItems(
-        FXCollections.observableArrayList(
-            transactions.stream()
-                .filter(
-                    t ->
-                        (typeFilter.getSelectionModel().getSelectedIndex() <= 0
-                                || t.type().getLabel().equals(typeFilter.getValue()))
-                            && ((t.note() == null ? "" : t.note())
-                                    + " "
-                                    + (t.auctionId() == null ? "" : t.auctionId()))
-                                .toLowerCase(Locale.ROOT)
-                                .contains(q))
-                .toList()));
+    String query = search.getText().trim().toLowerCase(Locale.ROOT);
+    boolean filterByType = typeFilter.getSelectionModel().getSelectedIndex() > 0;
+    String selectedType = typeFilter.getValue();
+    List<Transaction> filtered = new ArrayList<>();
+    for (Transaction transaction : transactions) {
+      boolean matchesType = !filterByType || transaction.type().getLabel().equals(selectedType);
+      String note = transaction.note() == null ? "" : transaction.note();
+      String auctionId = transaction.auctionId() == null ? "" : transaction.auctionId();
+      boolean matchesQuery =
+          (note + " " + auctionId).toLowerCase(Locale.ROOT).contains(query);
+      if (matchesType && matchesQuery) {
+        filtered.add(transaction);
+      }
+    }
+    table.setItems(FXCollections.observableArrayList(filtered));
   }
 
   @FXML
@@ -319,7 +325,7 @@ public class WalletController implements DisposableView {
     dialog.getDialogPane().setContent(content);
     Button submit = (Button) dialog.getDialogPane().lookupButton(confirm);
     submit.addEventFilter(
-        javafx.event.ActionEvent.ACTION,
+        ActionEvent.ACTION,
         e -> {
           e.consume();
           long n;
@@ -351,9 +357,8 @@ public class WalletController implements DisposableView {
                 } else {
                   wallet.withdraw(username, n);
                 }
-                return null;
               },
-              ignored -> {
+              () -> {
                 dialog.close();
                 reload();
               },
@@ -366,9 +371,7 @@ public class WalletController implements DisposableView {
   }
 
   private void showError(String text) {
-    Alert alert = new Alert(Alert.AlertType.ERROR, text);
-    ViewNavigator.prepareDialog(alert);
-    alert.show();
+    ViewNavigator.showError(null, text);
   }
 
   @FXML
@@ -377,7 +380,7 @@ public class WalletController implements DisposableView {
       if (!ViewNavigator.back()) {
         ViewNavigator.navigate(ViewNavigator.Route.DASHBOARD);
       }
-    } catch (java.io.IOException e) {
+    } catch (IOException e) {
       showError("Không thể quay lại.");
     }
   }
