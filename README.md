@@ -104,4 +104,4 @@ Khi khởi động, `StateJsonMapper` khôi phục tài khoản và phiên đấ
 
 ## Video demo
 
-Nhóm sẽ bổ sung liên kết video tại đây.
+https://youtu.be/vEK9bLc9zzc
