@@ -12,8 +12,27 @@ public abstract class Item extends Entity {
   private String imageBase64 = "";
   private String imageType = "";
 
-  /** Kiểm tra toàn bộ thông tin trước khi sửa sản phẩm đang gắn với phiên. */
-  public void updateDetails(String name, String description, long price) {
+  /** Phân biệt sản phẩm đăng mới với dữ liệu đã lưu theo lược đồ cũ. */
+  public enum Source { NEW, SAVED }
+
+  /** Khởi tạo sản phẩm với giá khởi điểm ngay cả khi nạp lại phiên đã có lượt đấu. */
+  protected Item(String id, String name, String description, long startingPrice,
+      Seller seller, Source source) {
+    super(id, name);
+    if (source == Source.SAVED) {
+      // File cũ có thể chứa tên hoặc mô tả trống. Giữ nguyên nội dung đã lưu.
+      if (startingPrice <= 0) {
+        throw new IllegalArgumentException("Invalid saved starting price");
+      }
+    } else {
+      validateDetails(name, description, startingPrice);
+    }
+    this.description = description;
+    this.startingPrice = startingPrice;
+    this.seller = seller;
+  }
+
+  private static void validateDetails(String name, String description, long price) {
     if (name == null || name.isBlank() || name.length() > 200) {
       throw new ApiException("VALIDATION_ERROR", "Invalid name");
     }
@@ -23,6 +42,11 @@ public abstract class Item extends Entity {
     if (price <= 0) {
       throw new ApiException("VALIDATION_ERROR", "Invalid money: startingPrice");
     }
+  }
+
+  /** Kiểm tra toàn bộ thông tin trước khi sửa sản phẩm đang gắn với phiên. */
+  public void updateDetails(String name, String description, long price) {
+    validateDetails(name, description, price);
     setName(name);
     this.description = description;
     startingPrice = price;
@@ -42,13 +66,6 @@ public abstract class Item extends Entity {
   /** Định dạng ảnh đã nhận diện. */
   public String imageType() {
     return imageType;
-  }
-
-  /** Factory tạo đúng kiểu sản phẩm và liên kết với người bán đang ở trong RAM. */
-  protected Item(String id, String name, String description, Seller seller) {
-    super(id, name);
-    this.description = description;
-    this.seller = seller;
   }
 
   /** Trả về danh mục do lớp sản phẩm cụ thể xác định. */
@@ -74,13 +91,5 @@ public abstract class Item extends Entity {
 
   public long getStartingPrice() {
     return startingPrice;
-  }
-
-  /** Nạp giá đã được validator kiểm tra từ file hiện có. */
-  public void restoreStartingPrice(long price) {
-    if (price <= 0) {
-      throw new IllegalArgumentException("Invalid saved starting price");
-    }
-    startingPrice = price;
   }
 }

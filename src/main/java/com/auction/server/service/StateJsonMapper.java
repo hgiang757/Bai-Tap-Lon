@@ -38,10 +38,10 @@ final class StateJsonMapper {
   private static void readAuction(AuctionContext context, JsonObject data) {
     String sellerId = text(data, "sellerId");
     User owner = context.findUser(sellerId);
-    Item item = ItemFactory.forCategory(text(data, "category")).create(text(data, "itemId"),
-        text(data, "name"), text(data, "description"), owner instanceof Seller s ? s : null);
+    Item item = ItemFactory.forCategory(text(data, "category")).restore(
+        text(data, "itemId"), text(data, "name"), text(data, "description"),
+        number(data, "startingPrice"), owner instanceof Seller s ? s : null);
     item.setImage(text(data, "imageBase64"), text(data, "imageType"));
-    item.restoreStartingPrice(number(data, "startingPrice"));
 
     List<BidTransaction> history = new ArrayList<>();
     for (var bid : data.remove("bids").getAsJsonArray()) {

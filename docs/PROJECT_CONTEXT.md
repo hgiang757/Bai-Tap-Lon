@@ -49,7 +49,7 @@ Ví dụ có caller tương ứng trong [ItemFactory](../src/main/java/com/aucti
 
 ```java
 Seller seller = new Seller("s", "seller", "");
-Item item = ItemFactory.forCategory("ART").create("i", "Tranh", "Sơn dầu", seller);
+Item item = ItemFactory.forCategory("ART").create("i", "Tranh", "Sơn dầu", 1_000_000, seller);
 String id = item.getId();                  // Kế thừa từ Entity
 String category = item.getCategory();       // Override của Art
 
@@ -58,7 +58,6 @@ List<User> users = List.of(new Bidder("b", "buyer", ""),
 List<String> roles = users.stream().map(User::getRoleName).toList();
 // [BIDDER, SELLER, ADMIN]
 
-item.updateDetails("Tranh", "Sơn dầu", 1_000_000);
 Auction auction = new Auction("a", "s", item, 100_000, AuctionStatus.RUNNING, start, end);
 auction.requireMinimumBid(1_200_000);
 long minimum = auction.minimumNextBid();   // 1.100.000
@@ -67,7 +66,10 @@ long minimum = auction.minimumNextBid();   // 1.100.000
 `BidTransaction` giữ tên người đặt giá, giá, thời điểm và cờ tự động. Bút toán ví thuộc `WalletLogic/SettlementLogic`. Khi lưu, `StateJsonMapper.bidJson()` ghi `automatic` vào trường `auto` và chuyển thời điểm thành chuỗi. `historyJson()` ghép các trường mở rộng của từng lượt đặt giá. Khi nạp, `readAuction()` khôi phục trạng thái phiên và `readBid()` khôi phục từng lượt trong lịch sử.
 
 - **Singleton**. `Server.getInstance()` là `static synchronized`, constructor private và có thể tạo lại sau `close()`. Một JVM production dùng cùng listener, scheduler và service. `TestServers.create()` ở nguồn test mở constructor bằng reflection để dùng cổng động và storage riêng. Tính nhất quán của bid/ví do monitor service và file lock bảo vệ.
-- **Factory Method**. `ItemFactory.forCategory()` chuẩn hóa chữ hoa và khoảng trắng ở hai đầu rồi tra bảng đăng ký theo mã danh mục. Các factory con override `create()` để tạo đúng lớp sản phẩm. Khi thêm loại mới, gọi `ItemFactory.register(new BookFactory(), "BOOK")` trước khi server nạp dữ liệu ở mỗi lần khởi động. Nếu loại mới chỉ cần thuộc tính chung, dùng `ItemFactory.registerCategory("BOOK")`. Khi tạo, sửa và nạp phiên, server yêu cầu mã danh mục chính thức. Để người bán chọn loại đó trên giao diện, bổ sung nhãn và biểu tượng trong `client.model.ItemCategory`.
+- **Factory Method**. `ItemFactory.forCategory()` chuẩn hóa chữ hoa và khoảng trắng ở hai đầu rồi tra bảng đăng ký theo mã danh mục. Các factory con override `createItem()` để chọn lớp sản phẩm. Cả `create()` và `restore()` đều gọi phương thức này và truyền giá khởi điểm ngay khi tạo đối tượng.
+  - Khi đăng bán hoặc đổi danh mục, `create()` dùng `Item.Source.NEW`. Constructor của `Item` và `updateDetails()` dùng chung quy tắc kiểm tra tên, mô tả và giá. Khi sửa cùng danh mục, `ProductLogic` gọi `updateDetails()` trên đối tượng hiện có.
+  - Khi khởi động hoặc rollback, `StateJsonMapper` gọi `restore()` với dữ liệu đã lưu. `Item.Source.SAVED` cho phép giữ nguyên văn bản từ file cũ và vẫn yêu cầu giá khởi điểm dương.
+  - Khi thêm loại mới, gọi `ItemFactory.register(new BookFactory(), "BOOK")` trước khi server nạp dữ liệu ở mỗi lần khởi động. Nếu loại mới chỉ cần thuộc tính chung, dùng `ItemFactory.registerCategory("BOOK")`. Khi tạo, sửa và nạp phiên, server yêu cầu mã danh mục chính thức. Để người bán chọn loại đó trên giao diện, bổ sung nhãn và biểu tượng trong `client.model.ItemCategory`.
 - **Observer**. `AuctionContext.event()` đệm event rồi `AuctionService.commit()` gọi `Server.publish()`. Server đưa event theo feed/subscription vào queue. `ServerServices.onEvent()` gọi listener. `AuctionRoomController.registerRealtimeObserver()` và `detachAuction()` quản lý đăng ký theo phòng. `ViewTasks.dispatch()` đưa cập nhật lên FX thread. Sau reconnect đăng ký feed lại và đọc snapshot vì push có thể bị mất khi socket đóng.
 - **Adapter và Repository**. `ServerServices` ánh xạ interface thành action TCP và DTO. `AuctionRepository` chuyên File I/O. `AntiSnipingPolicy` là policy cụ thể có thể test độc lập; project chưa có hệ Strategy có nhiều implementation được tiêm, cũng chưa có Command GoF với object lệnh execute/undo. `commandId` bảo đảm đối soát khi gửi lại cùng lệnh.
 

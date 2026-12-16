@@ -25,6 +25,8 @@ import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 
 class AuctionModelIntegrationTest {
+  private static final String PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+      + "+A8AAQUBAScY42YAAAAASUVORK5CYII=";
   final AuctionContext context = new AuctionContext(
       Clock.fixed(Instant.parse("2026-11-10T01:00:00Z"), AuctionService.ZONE));
   final ProductLogic products = new ProductLogic(context);
@@ -64,6 +66,36 @@ class AuctionModelIntegrationTest {
     products.updateAuction(context.findUser(seller.getId()), input);
     assertInstanceOf(Art.class, context.auction(input).item());
     assertEquals(original.getId(), context.auction(input).item().getId());
+  }
+
+  @Test
+  void categoryChangePreservesReplacesOrClearsImageAsRequested() {
+    JsonObject input = obj("category", "ELECTRONICS", "name", "Camera",
+        "description", "Sony", "startingPrice", 100, "minBidStep", 10, "imageBase64", PNG,
+        "startTime", context.now().plusHours(1), "endTime", context.now().plusHours(2));
+    input.addProperty("auctionId", text(products.createAuction(seller, input), "id"));
+    Auction auction = context.auction(input);
+    assertEquals(PNG, auction.item().imageBase64());
+
+    input.remove("imageBase64");
+    input.addProperty("category", "ART");
+    input.addProperty("startingPrice", 250);
+    products.updateAuction(seller, input);
+    assertEquals(PNG, auction.item().imageBase64());
+    assertEquals("png", auction.item().imageType());
+    assertEquals(250, auction.currentPrice());
+
+    input.addProperty("category", "OTHER");
+    input.addProperty("imageBase64", "");
+    products.updateAuction(seller, input);
+    assertEquals("", auction.item().imageBase64());
+    assertEquals("", auction.item().imageType());
+
+    input.addProperty("category", "VEHICLE");
+    input.addProperty("imageBase64", PNG);
+    products.updateAuction(seller, input);
+    assertEquals(PNG, auction.item().imageBase64());
+    assertEquals("png", auction.item().imageType());
   }
 
   @Test
@@ -109,9 +141,7 @@ class AuctionModelIntegrationTest {
         assertThrows(ApiException.class, () -> products.updateAuction(rival, create));
     assertEquals("FORBIDDEN", denied.code());
     create.addProperty("startingPrice", 300);
-    String pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
-        + "+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-    create.addProperty("imageBase64", pngBase64);
+    create.addProperty("imageBase64", PNG);
     products.updateAuction(seller, create);
     final JsonObject lookup = obj("auctionId", auctionId);
     Auction listing = context.auction(lookup);

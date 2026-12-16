@@ -20,8 +20,7 @@ class CustomExceptionTest {
   private final LocalDateTime start = LocalDateTime.of(2026, 11, 14, 10, 0);
 
   private Auction runningAuction() {
-    Item item = ItemFactory.forCategory("ART").create("i", "Art", "Description", null);
-    item.updateDetails("Art", "Description", 100);
+    Item item = ItemFactory.forCategory("ART").create("i", "Art", "Description", 100, null);
     return new Auction("a", "seller", item, 10, AuctionStatus.RUNNING, start, start.plusHours(1));
   }
 

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.auction.server.exception.ApiException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,7 +17,9 @@ class ItemFactoryTest {
   @ValueSource(strings = {"ELECTRONICS", "ART", "VEHICLE", "JEWELRY", "REAL_ESTATE", "OTHER"})
   void createsCorrectCategoryAndPreservesProductAndOwner(String category) {
     Seller owner = new Seller("seller-id", "seller", "hash");
-    Item item = ItemFactory.forCategory(category).create("item-id", "Sản phẩm", "Mô tả", owner);
+    Item item = ItemFactory.forCategory(category)
+        .create("item-id", "Sản phẩm", "Mô tả", 500, owner);
+    assertEquals(500, item.getStartingPrice());
     assertEquals(category, item.getCategory());
     assertEquals("item-id", item.getId());
     assertEquals("Sản phẩm", item.getName());
@@ -28,6 +31,23 @@ class ItemFactoryTest {
       case "VEHICLE" -> assertInstanceOf(Vehicle.class, item);
       default -> assertInstanceOf(Item.class, item);
     }
+  }
+
+  @Test
+  void rejectsInvalidDetailsAtCreationAndKeepsOriginalValuesOnFailedEdit() {
+    ItemFactory factory = ItemFactory.forCategory("ART");
+    Seller owner = new Seller("s", "mai", "hash");
+    assertThrows(ApiException.class, () -> factory.create("i", " ", "desc", 100, owner));
+    assertThrows(ApiException.class, () -> factory.create("i", "Art", "", 100, owner));
+    assertThrows(ApiException.class, () -> factory.create("i", "Art", "desc", 0, owner));
+    assertThrows(IllegalArgumentException.class,
+        () -> factory.restore("i", "Art", "desc", 0, owner));
+
+    Item item = factory.create("i", "Art", "desc", 100, owner);
+    assertThrows(ApiException.class, () -> item.updateDetails("New", "Changed", -1));
+    assertEquals("Art", item.getName());
+    assertEquals("desc", item.getDescription());
+    assertEquals(100, item.getStartingPrice());
   }
 
   @Test
@@ -44,7 +64,7 @@ class ItemFactoryTest {
     assertEquals(
         List.of("ELECTRONICS", "ART", "VEHICLE", "OTHER"),
         factories.stream()
-            .map(factory -> factory.create("item", "Name", "Description", owner))
+            .map(factory -> factory.create("item", "Name", "Description", 100, owner))
             .map(Item::getCategory)
             .toList());
   }

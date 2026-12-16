@@ -18,8 +18,21 @@ public abstract class ItemFactory {
     registerCategory("OTHER");
   }
 
-  /** Tạo sản phẩm thuộc danh mục của lớp khởi tạo đã chọn. */
-  public abstract Item create(String id, String name, String description, Seller owner);
+  /** Tạo sản phẩm khi đăng bán hoặc đổi danh mục. */
+  public final Item create(String id, String name, String description, long startingPrice,
+      Seller owner) {
+    return createItem(id, name, description, startingPrice, owner, Item.Source.NEW);
+  }
+
+  /** Dựng lại sản phẩm từ dữ liệu đã lưu khi khởi động hoặc hoàn tác giao dịch. */
+  public final Item restore(String id, String name, String description, long startingPrice,
+      Seller owner) {
+    return createItem(id, name, description, startingPrice, owner, Item.Source.SAVED);
+  }
+
+  /** Mỗi factory con quyết định lớp sản phẩm cụ thể cho cả hai luồng. */
+  protected abstract Item createItem(String id, String name, String description,
+      long startingPrice, Seller owner, Item.Source source);
 
   /** Chuẩn hóa mã danh mục trước khi tra cứu factory. */
   public static synchronized ItemFactory forCategory(String category) {
@@ -59,22 +72,25 @@ public abstract class ItemFactory {
 
   private static final class ElectronicsFactory extends ItemFactory {
     @Override
-    public Item create(String id, String name, String description, Seller owner) {
-      return new Electronics(id, name, description, owner);
+    protected Item createItem(String id, String name, String description,
+        long startingPrice, Seller owner, Item.Source source) {
+      return new Electronics(id, name, description, startingPrice, owner, source);
     }
   }
 
   private static final class ArtFactory extends ItemFactory {
     @Override
-    public Item create(String id, String name, String description, Seller owner) {
-      return new Art(id, name, description, owner);
+    protected Item createItem(String id, String name, String description,
+        long startingPrice, Seller owner, Item.Source source) {
+      return new Art(id, name, description, startingPrice, owner, source);
     }
   }
 
   private static final class VehicleFactory extends ItemFactory {
     @Override
-    public Item create(String id, String name, String description, Seller owner) {
-      return new Vehicle(id, name, description, owner);
+    protected Item createItem(String id, String name, String description,
+        long startingPrice, Seller owner, Item.Source source) {
+      return new Vehicle(id, name, description, startingPrice, owner, source);
     }
   }
 
@@ -86,16 +102,18 @@ public abstract class ItemFactory {
     }
 
     @Override
-    public Item create(String id, String name, String description, Seller owner) {
-      return new CategoryItem(id, name, description, owner, category);
+    protected Item createItem(String id, String name, String description,
+        long startingPrice, Seller owner, Item.Source source) {
+      return new CategoryItem(id, name, description, startingPrice, owner, source, category);
     }
   }
 
   private static final class CategoryItem extends Item {
     private final String category;
 
-    CategoryItem(String id, String name, String description, Seller owner, String category) {
-      super(id, name, description, owner);
+    CategoryItem(String id, String name, String description, long startingPrice,
+        Seller owner, Source source, String category) {
+      super(id, name, description, startingPrice, owner, source);
       this.category = category;
     }
 

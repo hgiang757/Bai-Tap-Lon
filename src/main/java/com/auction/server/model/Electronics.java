@@ -4,8 +4,9 @@ package com.auction.server.model;
 public class Electronics extends Item {
   private static final long serialVersionUID = 1L;
 
-  Electronics(String id, String name, String description, Seller owner) {
-    super(id, name, description, owner);
+  Electronics(String id, String name, String description, long startingPrice,
+      Seller owner, Source source) {
+    super(id, name, description, startingPrice, owner, source);
   }
 
   @Override

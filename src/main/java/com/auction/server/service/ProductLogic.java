@@ -175,17 +175,18 @@ final class ProductLogic {
   private Item createItem(ProductInput fields, String id, Seller owner) {
     String category = fields.category();
     Item item = ItemFactory.forCategory(category).create(id, fields.name(),
-        fields.description(), owner);
+        fields.description(), fields.startingPrice(), owner);
     if (!category.equals(item.getCategory())) {
       throw error("VALIDATION_ERROR", "Item factory returned a different category");
     }
+    applyImage(item, fields.image());
     return item;
   }
 
-  private void updateDetails(Item item, ProductInput input) {
-    item.updateDetails(input.name(), input.description(), input.startingPrice());
-    if (input.image() != null) {
-      item.setImage(input.image().encoded(), input.image().type());
+  private static void applyImage(Item item, ImageInput image) {
+    // Không gửi trường ảnh thì giữ nguyên. Chuỗi rỗng là yêu cầu xóa ảnh.
+    if (image != null) {
+      item.setImage(image.encoded(), image.type());
     }
   }
 
@@ -194,7 +195,6 @@ final class ProductLogic {
     ProductInput fields = validateProduct(p);
     String id = context.id();
     Item item = createItem(fields, context.id(), seller);
-    updateDetails(item, fields);
     Auction auction = fields.newAuction(id, seller.getId(), item);
     context.addAuction(auction, obj("sellerUsername", seller.getUsername()));
     context.event("AUCTION_CREATED", auction, "");
@@ -207,13 +207,17 @@ final class ProductLogic {
     auction.requireEditable();
     ProductInput fields = validateProduct(p);
     Item item = auction.item();
-    // Chỉ đổi instance khi đổi loại sản phẩm; ID và ảnh cũ vẫn thuộc cùng sản phẩm.
-    if (!item.getCategory().equals(fields.category())) {
+    if (item.getCategory().equals(fields.category())) {
+      item.updateDetails(fields.name(), fields.description(), fields.startingPrice());
+      applyImage(item, fields.image());
+    } else {
+      // Đổi danh mục cần đúng lớp sản phẩm mới, nhưng vẫn giữ ID và ảnh nếu không thay.
       Item replacement = createItem(fields, item.getId(), seller);
-      replacement.setImage(item.imageBase64(), item.imageType());
+      if (fields.image() == null) {
+        replacement.setImage(item.imageBase64(), item.imageType());
+      }
       item = replacement;
     }
-    updateDetails(item, fields);
     auction.updateProduct(item, fields.minBidStep(), fields.status(),
         fields.start(), fields.end());
     context.event("AUCTION_UPDATED", auction, "");

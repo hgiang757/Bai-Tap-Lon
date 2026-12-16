@@ -19,8 +19,9 @@ class AuctionTest {
   private final Bidder participant = new Bidder("buyer", "buyer", "hash");
 
   private Auction auction(String status) {
-    Item item = new Electronics("i", "Laptop", "Dell", new Seller("seller", "mai", "hash"));
-    item.updateDetails("Laptop", "Dell", 1_000_000);
+    Seller seller = new Seller("seller", "mai", "hash");
+    Item item = ItemFactory.forCategory("ELECTRONICS")
+        .create("i", "Laptop", "Dell", 1_000_000, seller);
     return new Auction("auction", "seller", item, 100_000, AuctionStatus.valueOf(status),
         start, start.plusHours(1));
   }

@@ -70,6 +70,19 @@ class StateJsonMapperTest {
   }
 
   @Test
+  void restoresLegacyTextAndKeepsStartingPriceSeparateFromWinningBid() {
+    JsonObject saved = savedState();
+    JsonObject data = saved.getAsJsonObject("auctions").getAsJsonObject("a1");
+    data.addProperty("name", "x".repeat(201));
+    data.addProperty("description", "");
+    AuctionContext context = restoredContext(saved);
+    Auction auction = context.auction(obj("auctionId", "a1"));
+    assertEquals(1_000_000, auction.item().getStartingPrice());
+    assertEquals(1_200_000, auction.currentPrice());
+    assertEquals(saved, StateJsonMapper.snapshot(context));
+  }
+
+  @Test
   void readsLegacyAuctionWithoutMutatingHistoryImagesOrExtensionFields() {
     JsonObject saved = savedState();
     final JsonObject before = saved.deepCopy();
