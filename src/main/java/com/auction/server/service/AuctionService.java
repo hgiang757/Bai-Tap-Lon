@@ -332,7 +332,7 @@ public final class AuctionService implements AutoCloseable {
       case "DELETE_PRODUCT_AUCTION" -> {
         Auction a = context.auction(p);
         products.owner(user, a);
-        products.editable(a);
+        a.requireEditable();
         a.markDeleted();
         context.event("AUCTION_DELETED", a, "");
         yield context.snapshot(a);

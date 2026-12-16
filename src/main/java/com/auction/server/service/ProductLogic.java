@@ -78,10 +78,6 @@ final class ProductLogic {
     return seller;
   }
 
-  void editable(Auction a) {
-    a.requireEditable();
-  }
-
   // Sản phẩm và phiên: kiểm tra danh mục, giá, thời gian, ảnh và quyền sở hữu.
   private record ImageInput(String encoded, String type) {}
 
@@ -208,7 +204,7 @@ final class ProductLogic {
   JsonObject updateAuction(User user, JsonObject p) {
     Auction auction = context.auction(p);
     Seller seller = owner(user, auction);
-    editable(auction);
+    auction.requireEditable();
     ProductInput fields = validateProduct(p);
     Item item = auction.item();
     // Chỉ đổi instance khi đổi loại sản phẩm; ID và ảnh cũ vẫn thuộc cùng sản phẩm.
