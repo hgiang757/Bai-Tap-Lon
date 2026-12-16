@@ -1,22 +1,18 @@
 package com.auction.server.model;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 /** Chọn lớp khởi tạo theo danh mục và giao việc tạo sản phẩm cho lớp đó. */
 public abstract class ItemFactory {
-  private record Registration(String category, ItemFactory factory) {}
-
-  private static final Map<String, Registration> REGISTRY = new HashMap<>();
+  private static final Map<String, ItemFactory> REGISTRY = new HashMap<>();
 
   static {
-    register(new ElectronicsFactory(), "ELECTRONICS", "TECHNOLOGY", "DIGITAL");
-    register(new ArtFactory(), "ART", "FASHION", "WATCHES", "COLLECTIBLES");
-    register(new VehicleFactory(), "VEHICLE", "VEHICLES", "AUTOMOTIVE", "CAR");
+    register(new ElectronicsFactory(), "ELECTRONICS");
+    register(new ArtFactory(), "ART");
+    register(new VehicleFactory(), "VEHICLE");
     registerCategory("JEWELRY");
     registerCategory("REAL_ESTATE");
     registerCategory("OTHER");
@@ -25,39 +21,27 @@ public abstract class ItemFactory {
   /** Tạo sản phẩm thuộc danh mục của lớp khởi tạo đã chọn. */
   public abstract Item create(String id, String name, String description, Seller owner);
 
-  /** Chọn lớp khởi tạo theo danh mục hoặc tên cũ được hỗ trợ. */
+  /** Chuẩn hóa mã danh mục trước khi tra cứu factory. */
   public static synchronized ItemFactory forCategory(String category) {
-    Registration registration = REGISTRY.get(normalize(category));
-    if (registration == null) {
+    ItemFactory factory = REGISTRY.get(normalize(category));
+    if (factory == null) {
       throw new IllegalArgumentException("Unknown category");
     }
-    return registration.factory();
+    return factory;
   }
 
   /** Kiểm tra mã chính thức dùng trong yêu cầu và dữ liệu lưu của server. */
   public static synchronized boolean isCanonicalCategory(String category) {
-    Registration registration = REGISTRY.get(category);
-    return registration != null && registration.category().equals(category);
+    return REGISTRY.containsKey(category);
   }
 
   /** Đăng ký factory khi khởi động; item tạo ra phải trả về mã danh mục chính thức. */
-  public static synchronized void register(
-      ItemFactory factory, String category, String... aliases) {
+  public static synchronized void register(ItemFactory factory, String category) {
     String canonical = normalize(category);
-    Set<String> keys = new HashSet<>();
-    keys.add(canonical);
-    for (String alias : aliases) {
-      keys.add(normalize(alias));
+    if (REGISTRY.containsKey(canonical)) {
+      throw new IllegalArgumentException("Category already registered: " + canonical);
     }
-    for (String key : keys) {
-      if (REGISTRY.containsKey(key)) {
-        throw new IllegalArgumentException("Category already registered: " + key);
-      }
-    }
-    Registration registration = new Registration(canonical, Objects.requireNonNull(factory));
-    for (String key : keys) {
-      REGISTRY.put(key, registration);
-    }
+    REGISTRY.put(canonical, Objects.requireNonNull(factory));
   }
 
   /** Đăng ký danh mục dùng các thuộc tính chung của Item. */

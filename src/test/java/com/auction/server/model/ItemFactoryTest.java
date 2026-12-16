@@ -50,16 +50,14 @@ class ItemFactoryTest {
   }
 
   @Test
-  void rejectsRegistrationConflictsWithoutPublishingAnyNewNames() {
+  void rejectsDuplicateCategoryWithoutReplacingItsFactory() {
     ItemFactory art = ItemFactory.forCategory("ART");
-    assertSame(art, ItemFactory.forCategory("  fashion "));
-    assertFalse(ItemFactory.isCanonicalCategory("FASHION"));
+    final ItemFactory electronics = ItemFactory.forCategory("ELECTRONICS");
+    assertSame(art, ItemFactory.forCategory("  art "));
+    assertFalse(ItemFactory.isCanonicalCategory("  art "));
     assertThrows(IllegalArgumentException.class,
-        () -> ItemFactory.register(art, "TEST_NEW", "TEST_ALIAS", " digital "));
-    assertThrows(IllegalArgumentException.class, () -> ItemFactory.forCategory("TEST_NEW"));
-    assertThrows(IllegalArgumentException.class, () -> ItemFactory.forCategory("TEST_ALIAS"));
-    assertEquals("ELECTRONICS",
-        ItemFactory.forCategory("digital").create("id", "name", "desc", null).getCategory());
+        () -> ItemFactory.register(electronics, " art "));
+    assertSame(art, ItemFactory.forCategory("ART"));
   }
 
   @Test
@@ -79,17 +77,9 @@ class ItemFactoryTest {
         "WATCHES",
         "COLLECTIBLES"
       })
-  void acceptsCategoryAliasesIntroducedOnMain(String category) {
-    Seller owner = new Seller("seller", "owner", "hash");
-    Item item = ItemFactory.forCategory(category).create("item", "Name", "Description", owner);
-    assertSame(owner, item.getSeller());
-    String expected =
-        switch (category) {
-          case "TECHNOLOGY", "DIGITAL" -> "ELECTRONICS";
-          case "VEHICLES", "AUTOMOTIVE", "CAR" -> "VEHICLE";
-          default -> "ART";
-        };
-    assertEquals(expected, item.getCategory());
+  void rejectsFormerAliases(String category) {
+    assertFalse(ItemFactory.isCanonicalCategory(category));
+    assertThrows(IllegalArgumentException.class, () -> ItemFactory.forCategory(category));
   }
 
   @Test
