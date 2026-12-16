@@ -28,14 +28,10 @@ final class BiddingLogic {
     this.wallets = wallets;
   }
 
-  private void validateBidder(User user, Auction a, LocalDateTime acceptedAt) {
-    a.requireBidder(user, acceptedAt);
-  }
-
   // Kiểm tra phiên, quyền, giá và số dư trước khi chấp nhận rồi xử lý đặt giá tự động.
   JsonObject placeBid(User user, JsonObject p, LocalDateTime acceptedAt) {
     Auction a = context.auction(p);
-    validateBidder(user, a, acceptedAt);
+    a.requireBidder(user, acceptedAt);
     long amount = money(p, "amount");
     a.requireMinimumBid(amount);
     if (wallets.availableForAuction(user, a) < amount) {
@@ -80,7 +76,7 @@ final class BiddingLogic {
 
   JsonObject setAuto(User user, JsonObject p, LocalDateTime acceptedAt) {
     Auction a = context.auction(p);
-    validateBidder(user, a, acceptedAt);
+    a.requireBidder(user, acceptedAt);
     long max = money(p, "maxBid");
     long increment = money(p, "increment");
     a.requireAutoBid(max, increment);
