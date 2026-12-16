@@ -4,12 +4,11 @@ import static com.auction.shared.JsonProtocol.isString;
 import static com.auction.shared.JsonProtocol.obj;
 
 import com.auction.server.exception.ApiException;
-import com.auction.server.model.Admin;
 import com.auction.server.model.Auction;
-import com.auction.server.model.Bidder;
 import com.auction.server.model.Seller;
 import com.auction.server.model.User;
 import com.auction.server.model.User.Permission;
+import com.auction.server.model.UserFactory;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
@@ -73,6 +72,11 @@ final class AuctionContext {
     return Collections.unmodifiableCollection(auctions.values());
   }
 
+  void addAccount(User account, JsonObject metadata) {
+    users.put(account.getId(), account);
+    accountMetadata.put(account.getId(), metadata);
+  }
+
   void addAuction(Auction auction, JsonObject metadata) {
     auctions.put(auction.id(), auction);
     auctionMetadata.put(auction.id(), metadata);
@@ -101,26 +105,13 @@ final class AuctionContext {
     return auxiliary;
   }
 
-  User addAccount(String role, String id, String name, String hash, String email,
-      long balance, JsonObject metadata) {
-    User account = switch (role) {
-      case "BIDDER" -> new Bidder(id, name, hash, email, balance);
-      case "SELLER" -> new Seller(id, name, hash, email, balance);
-      case "ADMIN" -> new Admin(id, name, hash, email, balance);
-      default -> throw new IllegalArgumentException("Unknown role: " + role);
-    };
-    users.put(id, account);
-    accountMetadata.put(id, metadata);
-    return account;
-  }
-
   User changeRole(User account, String role) {
-    User replacement = addAccount(role, account.getId(), account.getUsername(),
-        account.getPasswordHash(), account.getEmail(), account.wallet().balance(),
-        accountMetadata.get(account.getId()));
+    User replacement = UserFactory.create(role, account.getId(), account.getUsername(),
+        account.getPasswordHash(), account.getEmail(), account.wallet().balance());
     if (account.isLocked()) {
       replacement.lock();
     }
+    addAccount(replacement, metadata(account));
     for (Auction a : auctions.values()) {
       if (a.sellerId().equals(account.getId())) {
         a.item().setSeller(replacement instanceof Seller s ? s : null);

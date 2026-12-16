@@ -11,6 +11,7 @@ import com.auction.server.model.Item;
 import com.auction.server.model.ItemFactory;
 import com.auction.server.model.Seller;
 import com.auction.server.model.User;
+import com.auction.server.model.UserFactory;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.time.LocalDateTime;
@@ -76,8 +77,8 @@ final class StateJsonMapper {
   private static void readAccount(AuctionContext context, JsonObject data) {
     boolean locked = data.get("locked").getAsBoolean();
     boolean deleted = data.get("deleted").getAsBoolean();
-    User account = context.addAccount(text(data, "role"), text(data, "id"), text(data, "username"),
-        text(data, "passwordHash"), text(data, "email"), number(data, "balance"), data);
+    User account = UserFactory.create(text(data, "role"), text(data, "id"), text(data, "username"),
+        text(data, "passwordHash"), text(data, "email"), number(data, "balance"));
     for (String key : List.of("id", "username", "passwordHash", "email", "role",
         "balance", "locked", "deleted")) {
       data.remove(key);
@@ -88,6 +89,7 @@ final class StateJsonMapper {
     if (deleted) {
       account.delete();
     }
+    context.addAccount(account, data);
   }
 
   // Cả file lưu và sự kiện BID_PLACED đều dùng tên trường "auto" cho automatic.

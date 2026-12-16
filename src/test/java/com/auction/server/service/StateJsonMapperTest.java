@@ -3,11 +3,15 @@ package com.auction.server.service;
 import static com.auction.shared.JsonProtocol.obj;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.auction.server.model.Auction;
 import com.auction.server.model.BidTransaction;
+import com.auction.server.model.Seller;
+import com.auction.server.model.User;
+import com.auction.server.model.UserFactory;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.time.Clock;
@@ -36,12 +40,33 @@ class StateJsonMapperTest {
                   "timestamp":"2026-11-12T10:10","auto":false,"extra":{"source":"desktop"}}]}
         """).getAsJsonObject();
     AuctionContext state = new AuctionContext(Clock.systemUTC());
-    state.addAccount("SELLER", "s1", "mai", "hash", "mai@example.test", 0, obj());
-    state.addAccount("BIDDER", "b1", "an", "hash", "an@example.test", 2_000_000, obj());
-    state.addAccount("BIDDER", "b2", "chi", "hash", "chi@example.test", 2_000_000, obj());
+    User seller = UserFactory.create("SELLER", "s1", "mai", "hash", "mai@example.test", 0);
+    User an = UserFactory.create("BIDDER", "b1", "an", "hash", "an@example.test", 2_000_000);
+    User chi = UserFactory.create("BIDDER", "b2", "chi", "hash", "chi@example.test", 2_000_000);
+    state.addAccount(seller, obj());
+    state.addAccount(an, obj());
+    state.addAccount(chi, obj());
     JsonObject saved = StateJsonMapper.snapshot(state);
     saved.getAsJsonObject("auctions").add("a1", listing);
     return saved;
+  }
+
+  @Test
+  void changingRolePreservesLockedAccountAndMetadataAfterRestore() {
+    AuctionContext state = restoredContext(savedState());
+    User buyer = state.findUser("b2");
+    buyer.lock();
+    state.metadata(buyer).addProperty("fullName", "Chi");
+    JsonObject expected = StateJsonMapper.accountJson(state, buyer);
+    expected.addProperty("role", "SELLER");
+
+    User seller = state.changeRole(buyer, "SELLER");
+    assertSame(seller, state.findUser("b2"));
+    assertInstanceOf(Seller.class, seller);
+    AuctionContext restored = restoredContext(StateJsonMapper.snapshot(state));
+    User account = restored.findUser("b2");
+    assertInstanceOf(Seller.class, account);
+    assertEquals(expected, StateJsonMapper.accountJson(restored, account));
   }
 
   @Test

@@ -11,6 +11,7 @@ import com.auction.server.exception.AuthenticationException;
 import com.auction.server.model.Auction;
 import com.auction.server.model.User;
 import com.auction.server.model.User.Permission;
+import com.auction.server.model.UserFactory;
 import com.google.gson.JsonObject;
 import java.time.Duration;
 import java.time.Instant;
@@ -69,8 +70,9 @@ final class AuthLogic {
   User createUser(
       String username, String password, String fullName, String email, String role, long balance) {
     String hash = Passwords.hash(password);
-    return context.addAccount(role, context.id(), username, hash, email, balance,
-        obj("fullName", fullName, "createdAt", context.now()));
+    User account = UserFactory.create(role, context.id(), username, hash, email, balance);
+    context.addAccount(account, obj("fullName", fullName, "createdAt", context.now()));
+    return account;
   }
 
   JsonObject login(JsonObject payload) {
